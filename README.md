@@ -44,6 +44,8 @@ Requirements: Java 21 or newer. Maven does not need to be installed; the include
 
 On Windows Command Prompt or PowerShell, use `mvnw.cmd verify`.
 
+Randomized tests use a new seed on every run. A failing case reports its seed, and running the build with `-Dreliefmesh.seed=<seed>` replays exactly that case.
+
 ## Status
 
-Early development. The project structure and CI are in place; functionality is built module by module, starting with the CRDT library.
+Early development. The CRDT library is complete: a hybrid logical clock, version vectors, grow-only and up-down counters, a last-writer-wins register and map, and an add-wins observed-remove set. Every type is tested against the merge laws and for convergence across replicas exchanging changes over an unreliable network. Next is the district hub and the client SDK.
