@@ -56,6 +56,14 @@
         <artifactId>crdt</artifactId>
         <version>${project.version}</version>
       </dependency>
+      <!-- Test helpers from crdt (seeded randomized checks, CRDT laws), reused by other modules' tests. -->
+      <dependency>
+        <groupId>io.reliefmesh</groupId>
+        <artifactId>crdt</artifactId>
+        <version>${project.version}</version>
+        <type>test-jar</type>
+        <scope>test</scope>
+      </dependency>
       <dependency>
         <groupId>io.reliefmesh</groupId>
         <artifactId>model</artifactId>
