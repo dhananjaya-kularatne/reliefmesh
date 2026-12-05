@@ -14,6 +14,7 @@
 
   <modules>
     <module>crdt</module>
+    <module>model</module>
     <module>sync</module>
     <module>hub-core</module>
     <module>hub</module>
@@ -53,6 +54,11 @@
       <dependency>
         <groupId>io.reliefmesh</groupId>
         <artifactId>crdt</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.reliefmesh</groupId>
+        <artifactId>model</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
