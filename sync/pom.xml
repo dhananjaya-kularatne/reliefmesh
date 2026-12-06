@@ -19,5 +19,9 @@
       <groupId>io.reliefmesh</groupId>
       <artifactId>crdt</artifactId>
     </dependency>
+    <dependency>
+      <groupId>io.reliefmesh</groupId>
+      <artifactId>model</artifactId>
+    </dependency>
   </dependencies>
 </project>
