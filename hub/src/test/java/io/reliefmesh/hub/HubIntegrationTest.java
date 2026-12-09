@@ -15,7 +15,10 @@ import org.springframework.context.annotation.Import;
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
-@SpringBootTest
+@SpringBootTest(properties = "reliefmesh.hub.id=" + HubIntegrationTest.HUB_ID)
 @Import(PostgresContainer.class)
 public @interface HubIntegrationTest {
+
+    /** The ID of the hub under test. */
+    String HUB_ID = "hub-test";
 }
