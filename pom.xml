@@ -83,6 +83,14 @@
         <artifactId>hub-core</artifactId>
         <version>${project.version}</version>
       </dependency>
+      <!-- Test helpers from hub-core (the Storage contract tests). -->
+      <dependency>
+        <groupId>io.reliefmesh</groupId>
+        <artifactId>hub-core</artifactId>
+        <version>${project.version}</version>
+        <type>test-jar</type>
+        <scope>test</scope>
+      </dependency>
       <dependency>
         <groupId>io.reliefmesh</groupId>
         <artifactId>sdk</artifactId>
