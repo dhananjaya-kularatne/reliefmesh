@@ -1,0 +1,79 @@
+// The sync protocol between devices and hubs, as it travels over the network.
+//
+// These messages mirror the Java types in the sync and model modules. The version (v1) is
+// part of the package, so a later incompatible protocol can live next to this one while
+// devices in the field are upgraded.
+syntax = "proto3";
+
+package reliefmesh.sync.v1;
+
+option java_package = "io.reliefmesh.sync.grpc.v1";
+option java_multiple_files = true;
+
+// A hub's sync endpoint. Devices push the changes they made offline and pull the records
+// that changed since their last pull.
+service SyncService {
+  // Stores a device's changes. Answers only once they are stored. Safe to retry.
+  rpc Push(PushRequest) returns (PushResponse);
+
+  // Returns records changed after the device's cursor. Only reads, so safe to retry.
+  rpc Pull(PullRequest) returns (PullResponse);
+}
+
+// When a field was written: hybrid logical clock time plus the replica that wrote it.
+message Timestamp {
+  int64 wall_time = 1;
+  int32 logical = 2;
+  string replica = 3;
+}
+
+// One field of a record and the write that set it.
+message Field {
+  string name = 1;
+  // Absent when the field was cleared. The cleared state is sent like a value, so that an
+  // older write cannot bring the value back.
+  optional string value = 2;
+  Timestamp timestamp = 3;
+}
+
+enum RecordKind {
+  RECORD_KIND_UNSPECIFIED = 0;
+  RESCUE_REQUEST = 1;
+  SHELTER_STATUS = 2;
+  SUPPLY_NEED = 3;
+  MISSING_PERSON = 4;
+}
+
+// A relief record, whole or as a delta with only some fields.
+message Record {
+  // A version 7 UUID in its text form.
+  string id = 1;
+  RecordKind kind = 2;
+  repeated Field fields = 3;
+}
+
+// How far a device has read a hub's changes.
+message Cursor {
+  string hub = 1;
+  int64 position = 2;
+}
+
+message PushRequest {
+  repeated Record changes = 1;
+}
+
+message PushResponse {
+  int32 accepted = 1;
+}
+
+message PullRequest {
+  // Not set on a device's first pull.
+  Cursor after = 1;
+  int32 limit = 2;
+}
+
+message PullResponse {
+  repeated Record records = 1;
+  Cursor cursor = 2;
+  bool has_more = 3;
+}
