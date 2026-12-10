@@ -35,8 +35,18 @@
       <artifactId>hub-core</artifactId>
     </dependency>
     <dependency>
+      <groupId>io.reliefmesh</groupId>
+      <artifactId>sync-grpc</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter</artifactId>
+    </dependency>
+
+    <!-- The gRPC server devices sync with. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-grpc-server</artifactId>
     </dependency>
 
     <!-- PostgreSQL through plain SQL (JdbcClient). No ORM: merging records needs exact control

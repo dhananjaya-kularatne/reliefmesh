@@ -8,15 +8,19 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 
 /**
- * Runs a test class against the whole hub service, connected to a real PostgreSQL in Docker.
+ * Runs a test class against the whole hub service, connected to a real PostgreSQL in Docker
+ * and listening for gRPC on a random port.
  *
  * <p>Every test class uses this same setup, so Spring starts the service and the database
  * once and shares them between the classes.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
-@SpringBootTest(properties = "reliefmesh.hub.id=" + HubIntegrationTest.HUB_ID)
-@Import(PostgresContainer.class)
+@SpringBootTest(properties = {
+        "reliefmesh.hub.id=" + HubIntegrationTest.HUB_ID,
+        // A random free port; GrpcServerPort tells tests which one.
+        "spring.grpc.server.port=0"})
+@Import({PostgresContainer.class, GrpcServerPort.class})
 public @interface HubIntegrationTest {
 
     /** The ID of the hub under test. */
