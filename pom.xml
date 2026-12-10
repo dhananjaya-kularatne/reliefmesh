@@ -16,6 +16,7 @@
     <module>crdt</module>
     <module>model</module>
     <module>sync</module>
+    <module>sync-grpc</module>
     <module>hub-core</module>
     <module>hub</module>
     <module>sdk</module>
@@ -40,6 +41,11 @@
          libraries it integrates with, such as the PostgreSQL driver, Flyway and Testcontainers. -->
     <spring-boot.version>4.2.0</spring-boot.version>
 
+    <!-- gRPC and Protobuf, for the network protocol. Kept at the versions Spring Boot uses, so the
+         hub and the client SDK always run the same ones. -->
+    <grpc.version>1.84.1</grpc.version>
+    <protobuf.version>4.36.2</protobuf.version>
+
     <!-- Build plugins -->
     <maven-clean-plugin.version>3.5.0</maven-clean-plugin.version>
     <maven-resources-plugin.version>3.5.0</maven-resources-plugin.version>
@@ -50,6 +56,7 @@
     <maven-deploy-plugin.version>3.2.0</maven-deploy-plugin.version>
     <maven-site-plugin.version>3.22.0</maven-site-plugin.version>
     <maven-enforcer-plugin.version>3.7.0</maven-enforcer-plugin.version>
+    <protobuf-maven-plugin.version>5.1.12</protobuf-maven-plugin.version>
   </properties>
 
   <dependencyManagement>
@@ -80,6 +87,11 @@
       </dependency>
       <dependency>
         <groupId>io.reliefmesh</groupId>
+        <artifactId>sync-grpc</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.reliefmesh</groupId>
         <artifactId>hub-core</artifactId>
         <version>${project.version}</version>
       </dependency>
@@ -105,6 +117,22 @@
         <groupId>io.reliefmesh</groupId>
         <artifactId>raft</artifactId>
         <version>${project.version}</version>
+      </dependency>
+
+      <!-- gRPC and Protobuf BOMs: keep all their artifacts on one consistent version. -->
+      <dependency>
+        <groupId>io.grpc</groupId>
+        <artifactId>grpc-bom</artifactId>
+        <version>${grpc.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>com.google.protobuf</groupId>
+        <artifactId>protobuf-bom</artifactId>
+        <version>${protobuf.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
       </dependency>
 
       <!-- JUnit BOM: keeps all JUnit artifacts on one consistent version. -->
@@ -196,6 +224,11 @@
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-enforcer-plugin</artifactId>
           <version>${maven-enforcer-plugin.version}</version>
+        </plugin>
+        <plugin>
+          <groupId>io.github.ascopes</groupId>
+          <artifactId>protobuf-maven-plugin</artifactId>
+          <version>${protobuf-maven-plugin.version}</version>
         </plugin>
         <plugin>
           <groupId>org.springframework.boot</groupId>

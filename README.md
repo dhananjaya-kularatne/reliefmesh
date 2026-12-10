@@ -26,6 +26,7 @@ ReliefMesh treats data in two different ways.
 | `crdt` | CRDT library: hybrid logical clock, version vectors, registers, counters, sets, maps, delta-state |
 | `model` | Relief records shared by devices and hubs: IDs, kinds and mergeable fields |
 | `sync` | Delta sync protocol: batching, compression, resumable transfers, priority ordering, idempotency |
+| `sync-grpc` | The sync protocol on the network: Protobuf messages and the gRPC service shared by hubs and devices |
 | `hub-core` | Hub logic in plain Java: merging, syncing and hub-to-hub anti-entropy |
 | `hub` | District hub service: Spring Boot, PostgreSQL, gRPC |
 | `sdk` | Client SDK: local SQLite store, offline queue, sync client |
