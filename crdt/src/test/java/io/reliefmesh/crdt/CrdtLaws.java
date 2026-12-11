@@ -5,11 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.Random;
 import java.util.function.Function;
 
-/**
- * Checks that a {@link Crdt} type obeys the three merge laws, using many random values.
- *
- * <p>Every CRDT type's tests call these with a generator for random values of that type.
- */
+/** Checks that a {@link Crdt} type obeys the three merge laws, using many random values. */
 public final class CrdtLaws {
 
     private CrdtLaws() {}

@@ -12,17 +12,8 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Simulates replicas of one CRDT that change their copies and exchange changes over an
- * unreliable network, then checks that they converge.
- *
- * <p>During the run, replicas make local changes and send each change as a delta to every
- * other replica. Messages are delivered in random order; some are lost and some are delivered
- * twice. Links between replicas go down and come back, and messages over a broken link are
- * lost. Now and then a replica sends its whole state to another, as anti-entropy does.
- *
- * <p>At the end the network heals and every replica sends its whole state to every other.
- * Every replica must then hold the same state, and that state must equal applying every change
- * ever made, so no change was lost.
+ * Simulates replicas exchanging changes over a network that reorders, loses and duplicates
+ * messages, then checks they converge with no change lost.
  */
 public final class Convergence {
 

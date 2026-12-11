@@ -38,10 +38,8 @@ class OrSetPropertiesTest {
     }
 
     /**
-     * Replicas add and remove elements on their own copies, sometimes after receiving some of
-     * the others' changes, and send every change as a delta. Two receivers get every delta, each
-     * in its own random order and some twice. Both must end up identical to merging every
-     * replica's final copy.
+     * Two receivers get every delta in their own random order, some twice, and must equal the merge
+     * of every final copy.
      */
     @Test
     void receiversConvergeWhateverTheOrder() {
@@ -93,9 +91,8 @@ class OrSetPropertiesTest {
     }
 
     /**
-     * A random valid set over a small pool of dots. Each dot always belongs to the same element,
-     * because in the real system a dot identifies exactly one add. The context is a random
-     * subset of the pool, and the entries are a random subset of the context.
+     * A random valid set over a small pool of dots, where each dot always belongs to the same
+     * element.
      */
     private static OrSet<String> randomSet(Random random) {
         Set<Dot> context = new HashSet<>();

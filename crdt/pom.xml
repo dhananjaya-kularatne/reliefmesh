@@ -7,7 +7,7 @@
   <parent>
     <groupId>io.reliefmesh</groupId>
     <artifactId>reliefmesh-parent</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
   </parent>
 
   <artifactId>crdt</artifactId>
@@ -16,6 +16,19 @@
 
   <build>
     <plugins>
+      <!-- Also package the test helpers (Randomized, CrdtLaws) so other modules' tests can use them. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>test-helpers</id>
+            <goals>
+              <goal>test-jar</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-enforcer-plugin</artifactId>

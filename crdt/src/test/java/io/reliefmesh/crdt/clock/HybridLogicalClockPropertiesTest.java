@@ -10,8 +10,7 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
- * Checks the clock's guarantees against many random histories: a physical clock that moves
- * forwards, backwards or not at all, mixed with timestamps received from another replica.
+ * Checks the clock's guarantees against random histories of clock jumps and received timestamps.
  */
 class HybridLogicalClockPropertiesTest {
 

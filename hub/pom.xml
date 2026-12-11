@@ -7,17 +7,120 @@
   <parent>
     <groupId>io.reliefmesh</groupId>
     <artifactId>reliefmesh-parent</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
   </parent>
 
   <artifactId>hub</artifactId>
   <name>ReliefMesh :: hub</name>
   <description>Spring Boot shell around hub-core: gRPC and REST wiring, PostgreSQL storage, config, metrics</description>
 
+  <dependencyManagement>
+    <dependencies>
+      <!-- Versions of Spring Boot and the libraries it integrates with. Imported here, not in the
+           parent, so that only the service modules see them. Versions the parent already
+           manages, such as JUnit, take precedence. -->
+      <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-dependencies</artifactId>
+        <version>${spring-boot.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
   <dependencies>
     <dependency>
       <groupId>io.reliefmesh</groupId>
       <artifactId>hub-core</artifactId>
     </dependency>
+    <dependency>
+      <groupId>io.reliefmesh</groupId>
+      <artifactId>sync-grpc</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter</artifactId>
+    </dependency>
+
+    <!-- The gRPC server devices sync with. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-grpc-server</artifactId>
+    </dependency>
+
+    <!-- PostgreSQL through plain SQL (JdbcClient). No ORM: merging records needs exact control
+         over the SQL. Flyway creates and upgrades the tables from versioned scripts. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-jdbc</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-flyway</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.flywaydb</groupId>
+      <artifactId>flyway-database-postgresql</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+      <!-- Not used: tests run against real implementations, such as PostgreSQL in a container,
+           instead of mocks. -->
+      <exclusions>
+        <exclusion>
+          <groupId>org.mockito</groupId>
+          <artifactId>*</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>io.reliefmesh</groupId>
+      <artifactId>hub-core</artifactId>
+      <type>test-jar</type>
+    </dependency>
+    <!-- Real devices for the end-to-end tests: phones that sync with this service. -->
+    <dependency>
+      <groupId>io.reliefmesh</groupId>
+      <artifactId>sdk</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- Starts a real PostgreSQL in Docker for the tests, so they test the database that runs in
+         production. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-testcontainers</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers-postgresql</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
+
+  <build>
+    <plugins>
+      <!-- Packages the hub as one runnable jar that includes its dependencies. -->
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <goals>
+              <goal>repackage</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
 </project>

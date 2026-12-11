@@ -44,10 +44,7 @@ class GCounterPropertiesTest {
         });
     }
 
-    /**
-     * Replicas increment their own counts and send each change as a delta. The deltas reach
-     * another replica in a random order, some of them twice. The total must still be exact.
-     */
+    /** Deltas arrive in random order, some twice, and the total must still be exact. */
     @Test
     void deltasInAnyOrderAndRepeatedGiveTheExactTotal() {
         Randomized.check(random -> {
