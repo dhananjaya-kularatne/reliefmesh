@@ -1,17 +1,25 @@
 package io.reliefmesh.sdk;
 
 import io.reliefmesh.crdt.ReplicaId;
+import io.reliefmesh.crdt.clock.ClockDriftException;
 import io.reliefmesh.crdt.clock.HybridLogicalClock;
 import io.reliefmesh.crdt.clock.PhysicalClock;
 import io.reliefmesh.model.RecordId;
 import io.reliefmesh.model.RecordKind;
 import io.reliefmesh.model.ReliefRecord;
+import io.reliefmesh.sync.Cursor;
+import io.reliefmesh.sync.PullRequest;
+import io.reliefmesh.sync.PullResponse;
+import io.reliefmesh.sync.PushRequest;
+import io.reliefmesh.sync.PushResponse;
+import io.reliefmesh.sync.SyncLimits;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
 
 /**
@@ -23,7 +31,8 @@ import java.util.random.RandomGenerator;
  * which continues from the last timestamp it issued after a restart, so a newer change always
  * wins over an older one from the same device, even if the device's clock was reset.
  *
- * <p>Thread-safe: an app may change records on one thread while another syncs.
+ * <p>Thread-safe: an app may change records on one thread while another syncs. A sync does
+ * not block changes while it waits for the network.
  */
 public final class Device {
 
@@ -33,6 +42,7 @@ public final class Device {
     private final RandomGenerator random;
     private final HybridLogicalClock clock;
     private final ReentrantLock lock = new ReentrantLock();
+    private final ReentrantLock syncLock = new ReentrantLock();
 
     /**
      * Opens a device on {@code store}.
@@ -88,7 +98,9 @@ public final class Device {
     public void set(RecordId recordId, String field, String value) {
         lock.lock();
         try {
-            store.applyLocal(require(recordId).setDelta(field, value, clock.now()));
+            ReliefRecord record = require(recordId);
+            observe(record);
+            store.applyLocal(record.setDelta(field, value, clock.now()));
         } finally {
             lock.unlock();
         }
@@ -103,7 +115,9 @@ public final class Device {
     public void clear(RecordId recordId, String field) {
         lock.lock();
         try {
-            store.applyLocal(require(recordId).clearDelta(field, clock.now()));
+            ReliefRecord record = require(recordId);
+            observe(record);
+            store.applyLocal(record.clearDelta(field, clock.now()));
         } finally {
             lock.unlock();
         }
@@ -112,6 +126,27 @@ public final class Device {
     private ReliefRecord require(RecordId recordId) {
         return store.get(Objects.requireNonNull(recordId, "recordId"))
                 .orElseThrow(() -> new IllegalArgumentException("this device has no record " + recordId));
+    }
+
+    /**
+     * Moves the clock past the latest timestamp in {@code record}, so a change made after
+     * seeing it wins over it, even if this device's clock is behind the device that wrote it.
+     * Done just before each change rather than when records arrive, so it also holds after a
+     * restart, when the clock resumes from this device's own last change.
+     *
+     * <p>A timestamp too far in the future (more than {@code maxDrift} ahead) is not adopted:
+     * one device with a broken clock must not drag every other clock forward. The record is
+     * still kept, because the hub already accepted it, but a change made here may then lose to
+     * it until real time catches up.
+     */
+    private void observe(ReliefRecord record) {
+        InMemoryLocalStore.latestIn(record).ifPresent(latest -> {
+            try {
+                clock.update(latest);
+            } catch (ClockDriftException tooFarAhead) {
+                // Kept as it is; see above.
+            }
+        });
     }
 
     /** Returns the device's copy of a record, or empty if it has none. */
@@ -129,6 +164,83 @@ public final class Device {
         lock.lock();
         try {
             return store.records();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Syncs with a hub: sends every change waiting in the outbox, then receives every record
+     * that changed on the hub since the last sync.
+     *
+     * <p>Changes are sent in batches, and each batch leaves the outbox once the hub confirms
+     * it. Received records are saved page by page together with the cursor, so the next sync
+     * continues where this one ended.
+     *
+     * <p>If the connection fails, the exception is thrown and what finished before it stays
+     * done. Nothing is lost: unconfirmed changes stay in the outbox and are sent again at the
+     * next sync, which is safe because a hub merging a change twice changes nothing. Changes
+     * may be made while a sync runs; they are sent by this sync or the next one.
+     *
+     * @return how many changes were sent and how many records were received
+     * @throws IllegalStateException if the hub's answer does not match what was sent
+     */
+    public SyncResult sync(SyncTransport transport) {
+        Objects.requireNonNull(transport, "transport");
+        syncLock.lock();
+        try {
+            int pushed = push(transport);
+            int pulled = pull(transport);
+            return new SyncResult(pushed, pulled);
+        } finally {
+            syncLock.unlock();
+        }
+    }
+
+    private int push(SyncTransport transport) {
+        int pushed = 0;
+        while (true) {
+            List<OutboxEntry> batch = locked(() -> store.outbox(SyncLimits.MAX_RECORDS_PER_MESSAGE));
+            if (batch.isEmpty()) {
+                return pushed;
+            }
+            PushResponse response = transport.push(new PushRequest(batch.stream().map(OutboxEntry::change).toList()));
+            if (response.accepted() != batch.size()) {
+                throw new IllegalStateException(
+                        "the hub accepted " + response.accepted() + " of " + batch.size() + " changes");
+            }
+            long last = batch.getLast().sequence();
+            locked(() -> {
+                store.acknowledge(last);
+                return null;
+            });
+            pushed += batch.size();
+        }
+    }
+
+    private int pull(SyncTransport transport) {
+        int pulled = 0;
+        PullResponse response;
+        do {
+            Optional<Cursor> cursor = locked(store::cursor);
+            PullRequest request = cursor
+                    .map(after -> PullRequest.after(after, SyncLimits.MAX_RECORDS_PER_MESSAGE))
+                    .orElseGet(() -> PullRequest.first(SyncLimits.MAX_RECORDS_PER_MESSAGE));
+            response = transport.pull(request);
+            PullResponse page = response;
+            locked(() -> {
+                store.applyPulled(page.records(), page.cursor());
+                return null;
+            });
+            pulled += page.records().size();
+        } while (response.hasMore());
+        return pulled;
+    }
+
+    private <T> T locked(Supplier<T> work) {
+        lock.lock();
+        try {
+            return work.get();
         } finally {
             lock.unlock();
         }

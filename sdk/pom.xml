@@ -41,5 +41,11 @@
       <artifactId>crdt</artifactId>
       <type>test-jar</type>
     </dependency>
+    <!-- Tests sync devices with the real hub logic, in memory. -->
+    <dependency>
+      <groupId>io.reliefmesh</groupId>
+      <artifactId>hub-core</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 </project>
