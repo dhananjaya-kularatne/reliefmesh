@@ -46,6 +46,9 @@
     <grpc.version>1.84.1</grpc.version>
     <protobuf.version>4.36.2</protobuf.version>
 
+    <!-- SQLite, the database on each device. -->
+    <sqlite-jdbc.version>3.55.0.0</sqlite-jdbc.version>
+
     <!-- Build plugins -->
     <maven-clean-plugin.version>3.5.0</maven-clean-plugin.version>
     <maven-resources-plugin.version>3.5.0</maven-resources-plugin.version>
@@ -117,6 +120,12 @@
         <groupId>io.reliefmesh</groupId>
         <artifactId>raft</artifactId>
         <version>${project.version}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>org.xerial</groupId>
+        <artifactId>sqlite-jdbc</artifactId>
+        <version>${sqlite-jdbc.version}</version>
       </dependency>
 
       <!-- gRPC and Protobuf BOMs: keep all their artifacts on one consistent version. -->
