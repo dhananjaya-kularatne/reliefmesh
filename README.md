@@ -38,7 +38,7 @@ ReliefMesh treats data in two different ways.
 
 ## Building
 
-Requirements: Java 21 or newer. Maven does not need to be installed; the included wrapper downloads the correct version.
+Requirements: Java 21 or newer, and Docker running for the hub's tests, which start PostgreSQL in a container. Maven does not need to be installed; the included wrapper downloads the correct version.
 
 ```sh
 ./mvnw verify
@@ -50,4 +50,11 @@ Randomized tests use a new seed on every run. A failing case reports its seed, a
 
 ## Status
 
-Early development. The CRDT library is complete: a hybrid logical clock, version vectors, grow-only and up-down counters, a last-writer-wins register and map, and an add-wins observed-remove set. Every type is tested against the merge laws and for convergence across replicas exchanging changes over an unreliable network. Next is the district hub and the client SDK.
+Early development. Working so far:
+
+- **CRDT library.** A hybrid logical clock, version vectors, grow-only and up-down counters, a last-writer-wins register and map, and an add-wins observed-remove set. Every type is tested against the merge laws and for convergence across replicas exchanging changes over an unreliable network.
+- **Relief records.** Rescue requests, shelter status, supply needs and missing persons, with validated fields that merge field by field.
+- **District hub.** A Spring Boot service that stores records in PostgreSQL and serves devices over gRPC. Devices push their changes and pull everything that changed since their last sync.
+- **Client SDK.** Keeps records in SQLite on the device, so volunteers can create and change them with no connection. Changes wait in an outbox and are sent the next time the device reaches a hub; a dropped connection loses nothing.
+
+An end-to-end test runs two phones, each with its own SQLite file, syncing through the hub service and PostgreSQL. Next is making sync efficient on poor connections: compression, resumable transfers and priority ordering.
