@@ -87,6 +87,12 @@
       <artifactId>hub-core</artifactId>
       <type>test-jar</type>
     </dependency>
+    <!-- Real devices for the end-to-end tests: phones that sync with this service. -->
+    <dependency>
+      <groupId>io.reliefmesh</groupId>
+      <artifactId>sdk</artifactId>
+      <scope>test</scope>
+    </dependency>
     <!-- Starts a real PostgreSQL in Docker for the tests, so they test the database that runs in
          production. -->
     <dependency>
