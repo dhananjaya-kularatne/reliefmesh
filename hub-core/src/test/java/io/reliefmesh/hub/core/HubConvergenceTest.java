@@ -25,18 +25,14 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
- * Devices sync through one hub over a connection that drops answers, and must all end up with
- * exactly the hub's records.
+ * Devices sync through one hub over a connection that drops answers, and must end with the hub's
+ * records.
  */
 class HubConvergenceTest {
 
     /**
-     * Three devices with badly set clocks create and edit records while offline and now and
-     * then push or pull a small batch. A quarter of the hub's answers are lost: after a lost
-     * push answer the device keeps its changes and sends them again later; after a lost pull
-     * answer it keeps its old cursor. At the end every device pushes everything and pulls
-     * until it is up to date. Then the hub and every device must hold, for every record,
-     * exactly the merge of every change ever made to it.
+     * Devices edit offline and sync now and then while a quarter of answers are lost. At the end
+     * everyone must hold every change.
      */
     @Test
     void devicesConvergeThroughTheHubDespiteLostAnswers() {

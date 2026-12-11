@@ -11,22 +11,8 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * A map where each key is its own last-writer-wins register, such as the fields of a shelter
- * record: name, phone number, capacity.
- *
- * <p>Because each field merges on its own, changes to different fields made at the same time
- * are all kept. Only two changes to the same field compete, and the later timestamp wins.
- *
- * <p>Removing a field writes a timestamped tombstone, an empty value, instead of deleting the
- * entry. Otherwise a replica that had not seen the removal would bring the old value back on
- * the next merge. A put and a remove of the same field compete like any two writes. Tombstones
- * are kept until garbage collection, which needs agreement between replicas and is handled
- * separately.
- *
- * <p>Immutable: changes return a new map.
- *
- * @param <K> the type of the keys
- * @param <V> the type of the values
+ * A map where each key is its own last-writer-wins register. A removal is kept as a tombstone so it
+ * cannot come back. Immutable.
  */
 public record LwwMap<K, V>(Map<K, LwwRegister<Optional<V>>> fields) implements Crdt<LwwMap<K, V>> {
 

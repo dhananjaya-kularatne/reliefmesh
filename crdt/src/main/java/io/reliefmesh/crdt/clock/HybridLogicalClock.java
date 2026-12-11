@@ -6,27 +6,8 @@ import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * A hybrid logical clock (Kulkarni et al., 2014).
- *
- * <p>It issues timestamps that stay close to real time but, unlike the real clock, have two
- * guarantees:
- *
- * <ul>
- *   <li>Every timestamp it issues is greater than every timestamp it issued before, even if
- *       the physical clock jumps backwards.
- *   <li>After {@link #update receiving} a timestamp from another replica, every timestamp it
- *       issues is greater than the received one. So a change made after seeing another change
- *       always sorts after it, whatever the two machines' clocks say.
- * </ul>
- *
- * <p>Received timestamps more than {@code maxDrift} ahead of the local physical clock are
- * rejected with a {@link ClockDriftException}. Without that limit, one device with its clock
- * set years ahead would push every replica's clock years ahead, and its writes would win every
- * last-writer-wins conflict.
- *
- * <p>This class is thread-safe. It uses a {@link ReentrantLock} rather than
- * {@code synchronized}, because on Java 21 a virtual thread blocked inside
- * {@code synchronized} pins its carrier thread.
+ * A hybrid logical clock: timestamps close to real time that always increase, even if the physical
+ * clock goes back. Thread-safe.
  */
 public final class HybridLogicalClock {
 
@@ -61,12 +42,8 @@ public final class HybridLogicalClock {
     }
 
     /**
-     * Creates a clock that continues after {@code lastIssued}, the last timestamp this replica
-     * issued before it restarted.
-     *
-     * <p>Without this, a device whose physical clock was reset during a restart would issue
-     * timestamps smaller than its own earlier ones, and its newer writes would lose to its
-     * older writes.
+     * Creates a clock that continues after {@code lastIssued}, so a device whose clock was reset
+     * still issues later timestamps.
      */
     public static HybridLogicalClock resume(
             ReplicaId replica, PhysicalClock physicalClock, Duration maxDrift, HlcTimestamp lastIssued) {
@@ -101,11 +78,8 @@ public final class HybridLogicalClock {
     }
 
     /**
-     * Moves this clock past a timestamp received from another replica and issues a timestamp
-     * for the receive event.
-     *
-     * @throws ClockDriftException if {@code remote} is more than {@code maxDrift} ahead of the
-     *     local physical clock. The clock is left unchanged.
+     * Moves this clock past a received timestamp. Throws {@link ClockDriftException} if it is too
+     * far ahead.
      */
     public HlcTimestamp update(HlcTimestamp remote) {
         Objects.requireNonNull(remote, "remote");

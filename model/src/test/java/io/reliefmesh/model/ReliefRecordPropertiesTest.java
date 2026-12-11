@@ -43,10 +43,8 @@ class ReliefRecordPropertiesTest {
     }
 
     /**
-     * Devices with badly set clocks set and clear fields of the same record, sometimes after
-     * receiving some of the others' changes, and send every change as a delta. Two receivers
-     * get every delta, each in its own random order and some twice. Both must end up identical
-     * to merging every device's final copy.
+     * Devices change one record offline. Two receivers get every delta in random order, some twice,
+     * and must end identical.
      */
     @Test
     void receiversConvergeWhateverTheOrder() {
@@ -112,10 +110,8 @@ class ReliefRecordPropertiesTest {
     }
 
     /**
-     * A copy of the record with random fields written at timestamps from a small range, so that
-     * equal timestamps occur often. What was written, a value or a clear, is derived from the
-     * field and the timestamp, because in the real system one timestamp always belongs to
-     * exactly one write.
+     * A random copy with timestamps from a small range so ties are common. One timestamp is always
+     * one write.
      */
     private static ReliefRecord randomRecord(Random random) {
         Map<String, LwwRegister<Optional<String>>> fields = new HashMap<>();

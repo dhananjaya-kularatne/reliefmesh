@@ -7,38 +7,13 @@ import io.reliefmesh.sync.Cursor;
 import java.util.List;
 import java.util.Optional;
 
-/**
- * What a device keeps: its copy of the records, the outbox of changes no hub has confirmed
- * yet, and where its last pull ended.
- *
- * <p>Storage is behind an interface so the same device code runs on SQLite on a real device
- * and in memory in tests and the simulator. Both implementations pass the same contract tests.
- *
- * <p>Each method that changes something does so completely or not at all. A local change, for
- * example, is merged into its record and added to the outbox together: a device that crashes
- * in between never shows a change it will not send, or sends one it does not show.
- *
- * <p>Implementations are not thread-safe. {@link Device} calls its store from one thread at a
- * time. Failures to store are never hidden: they throw.
- */
+/** A device's records, outbox and cursor. Each change is all or nothing. Not thread-safe. */
 public interface LocalStore extends AutoCloseable {
 
-    /**
-     * Saves a change made on this device: merges it into its record, adds it to the end of the
-     * outbox and remembers its timestamps, if later, as the latest this device issued.
-     *
-     * @throws IllegalArgumentException if the change cannot be merged with the stored record;
-     *                                  then nothing is stored
-     */
+    /** Saves a local change: merges it into its record and adds it to the outbox, together. */
     void applyLocal(ReliefRecord change);
 
-    /**
-     * Saves records pulled from a hub and the cursor the pull ended at. The records are
-     * merged with the device's copies, so changes not yet sent are kept.
-     *
-     * @throws IllegalArgumentException if a record cannot be merged with the stored one; then
-     *                                  nothing is stored
-     */
+    /** Saves pulled records and the cursor. Merging keeps changes not yet sent. */
     void applyPulled(List<ReliefRecord> records, Cursor cursor);
 
     /** Returns the device's copy of the record with {@code id}, or empty if it has none. */
@@ -53,18 +28,14 @@ public interface LocalStore extends AutoCloseable {
     /** Returns how many changes are waiting in the outbox. */
     int outboxSize();
 
-    /**
-     * Removes the outbox entries up to and including {@code sequence}, once a hub has
-     * confirmed it stored them. Entries added since stay.
-     */
+    /** Removes outbox entries up to and including {@code sequence}, once the hub stored them. */
     void acknowledge(long sequence);
 
     /** Returns where the last pull ended, or empty if the device has never pulled. */
     Optional<Cursor> cursor();
 
     /**
-     * Returns the latest timestamp of a change made on this device, or empty if it has made
-     * none. A device's clock continues from it after a restart.
+     * Returns the latest timestamp of a change made here, so the clock can resume after a restart.
      */
     Optional<HlcTimestamp> lastIssued();
 

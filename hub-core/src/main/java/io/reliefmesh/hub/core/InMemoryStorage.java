@@ -12,11 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 
-/**
- * {@link Storage} in memory, for tests and the simulation. Nothing survives a restart.
- *
- * <p>Not thread-safe, as {@link Storage} allows.
- */
+/** {@link Storage} in memory, for tests and the simulation. Not thread-safe. */
 public final class InMemoryStorage implements Storage {
 
     private final Map<RecordId, StoredRecord> records = new HashMap<>();
@@ -27,8 +23,7 @@ public final class InMemoryStorage implements Storage {
     public void merge(List<ReliefRecord> changes) {
         Objects.requireNonNull(changes, "changes");
 
-        // Work out every merged record first, so a change that cannot be merged throws before
-        // anything is stored.
+        // Merge everything first, so a bad change throws before anything is stored.
         Map<RecordId, ReliefRecord> merged = new LinkedHashMap<>();
         for (ReliefRecord change : changes) {
             Objects.requireNonNull(change, "change");

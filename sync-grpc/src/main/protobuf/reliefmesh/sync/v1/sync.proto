@@ -1,8 +1,5 @@
-// The sync protocol between devices and hubs, as it travels over the network.
-//
-// These messages mirror the Java types in the sync and model modules. The version (v1) is
-// part of the package, so a later incompatible protocol can live next to this one while
-// devices in the field are upgraded.
+// The sync protocol between devices and hubs on the network. The version (v1) is in the
+// package, so a later incompatible version can run alongside it.
 syntax = "proto3";
 
 package reliefmesh.sync.v1;
@@ -10,8 +7,7 @@ package reliefmesh.sync.v1;
 option java_package = "io.reliefmesh.sync.grpc.v1";
 option java_multiple_files = true;
 
-// A hub's sync endpoint. Devices push the changes they made offline and pull the records
-// that changed since their last pull.
+// Devices push the changes they made offline and pull what changed since their last pull.
 service SyncService {
   // Stores a device's changes. Answers only once they are stored. Safe to retry.
   rpc Push(PushRequest) returns (PushResponse);

@@ -5,18 +5,8 @@ import java.util.Comparator;
 import java.util.Objects;
 
 /**
- * A timestamp issued by a {@link HybridLogicalClock}.
- *
- * <p>It has three parts, compared in this order:
- *
- * <ol>
- *   <li>{@code wallTime}: milliseconds since the epoch, close to real time.
- *   <li>{@code logical}: a counter that orders events with the same {@code wallTime}.
- *   <li>{@code replica}: the replica that issued it, used only to break exact ties.
- * </ol>
- *
- * <p>Including the replica makes the order total: two different replicas can never issue
- * equal timestamps, so "the latest write wins" always has exactly one answer.
+ * A hybrid logical clock timestamp, ordered by wall time, then logical counter, then replica. Two
+ * replicas never issue equal timestamps.
  */
 public record HlcTimestamp(long wallTime, int logical, ReplicaId replica)
         implements Comparable<HlcTimestamp> {

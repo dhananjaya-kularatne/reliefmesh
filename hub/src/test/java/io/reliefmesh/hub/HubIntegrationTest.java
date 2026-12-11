@@ -8,11 +8,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 
 /**
- * Runs a test class against the whole hub service, connected to a real PostgreSQL in Docker
- * and listening for gRPC on a random port.
- *
- * <p>Every test class uses this same setup, so Spring starts the service and the database
- * once and shares them between the classes.
+ * Runs a test class against the whole hub service, with PostgreSQL in Docker and gRPC on a random
+ * port.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)

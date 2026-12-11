@@ -9,12 +9,7 @@ import java.util.Random;
 import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 
-/**
- * Checks the merge laws and the comparison rules against many random version vectors.
- *
- * <p>Vectors use only four replicas and small counts, so random pairs often share replicas,
- * tie on counts, or are equal. Those are the cases where mistakes hide.
- */
+/** Checks the merge laws and comparisons. Few replicas and small counts make ties common. */
 class VersionVectorPropertiesTest {
 
     private static final List<ReplicaId> REPLICAS =

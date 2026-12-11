@@ -47,9 +47,8 @@ class LwwRegisterPropertiesTest {
     }
 
     /**
-     * Replicas with badly set clocks write to the same register. Two receivers get every write,
-     * each in its own random order and some writes twice. Both must end with the same value:
-     * the write with the latest timestamp.
+     * Two receivers get every write in their own random order, some twice, and must agree on the
+     * latest.
      */
     @Test
     void receiversConvergeOnTheLatestWriteWhateverTheOrder() {
@@ -95,9 +94,8 @@ class LwwRegisterPropertiesTest {
     }
 
     /**
-     * A register with a timestamp from a small range, so that equal wall times, equal counters
-     * and identical timestamps occur often. The value is derived from the timestamp, because in
-     * the real system one timestamp always belongs to exactly one write.
+     * A register with timestamps from a small range so ties are common. One timestamp is always one
+     * write.
      */
     private static LwwRegister<String> randomRegister(Random random) {
         HlcTimestamp timestamp = new HlcTimestamp(

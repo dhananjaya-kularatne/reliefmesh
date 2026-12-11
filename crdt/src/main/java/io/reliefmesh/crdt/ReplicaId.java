@@ -2,13 +2,7 @@ package io.reliefmesh.crdt;
 
 import java.util.Objects;
 
-/**
- * Identifies one replica: a hub, or a device when it creates data.
- *
- * <p>Replica ids are used to break ties. When two replicas produce values that are otherwise
- * equal, they are ordered by replica id, so every replica picks the same winner without
- * having to talk to the others.
- */
+/** Identifies a hub or device. Used to break ties so every replica picks the same winner. */
 public record ReplicaId(String value) implements Comparable<ReplicaId> {
 
     public ReplicaId {

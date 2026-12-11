@@ -5,13 +5,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * A device asking a hub for the records that changed since its last pull.
- *
- * <p>A device that has never pulled sends no cursor and receives everything. Pulling is only
- * reading, so asking again with the same cursor is always safe.
- *
- * @param after where the device's last pull ended, or empty if it has never pulled
- * @param limit the most records to return, from 1 to {@link SyncLimits#MAX_RECORDS_PER_MESSAGE}
+ * A device asking for the records that changed after its cursor, or for everything if it has none.
  */
 public record PullRequest(Optional<Cursor> after, int limit) {
 

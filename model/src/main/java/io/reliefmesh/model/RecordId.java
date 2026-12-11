@@ -6,24 +6,8 @@ import java.util.UUID;
 import java.util.random.RandomGenerator;
 
 /**
- * The ID of a relief record: a version 7 UUID, created on the device that creates the record.
- *
- * <p>Devices create records while offline, so there is no server to hand out IDs. A version 7
- * UUID needs none: it is 48 bits of creation time in milliseconds followed by 74 random bits.
- * Two devices picking the same ID would need the same millisecond and the same 74 random
- * bits, which in practice never happens. Because the time comes first, IDs sort roughly by
- * creation time, which keeps database indexes compact.
- *
- * <p>Layout (RFC 9562), from the most significant bit:
- * <pre>
- *   48 bits  unix time in milliseconds
- *    4 bits  version, always 0111 (7)
- *   12 bits  random
- *    2 bits  variant, always 10
- *   62 bits  random
- * </pre>
- *
- * @param value the UUID, which must be version 7
+ * A record ID: a version 7 UUID made on the device, so no server is needed. IDs sort by creation
+ * time.
  */
 public record RecordId(UUID value) implements Comparable<RecordId> {
 
@@ -37,12 +21,7 @@ public record RecordId(UUID value) implements Comparable<RecordId> {
     }
 
     /**
-     * Creates a new ID from the current time of {@code clock} and bits from {@code random}.
-     *
-     * <p>Both are passed in so tests and the simulation can make IDs reproducible. Production
-     * code passes the system clock and a {@link java.security.SecureRandom}.
-     *
-     * @throws IllegalArgumentException if the clock is before 1970 or past the year 10889
+     * Creates a new ID from the clock and random bits, both passed in so tests are reproducible.
      */
     public static RecordId generate(PhysicalClock clock, RandomGenerator random) {
         long millis = clock.currentTimeMillis();
@@ -68,9 +47,8 @@ public record RecordId(UUID value) implements Comparable<RecordId> {
     }
 
     /**
-     * Orders IDs by their bits read as unsigned numbers, which is creation time first. This is
-     * also the order of their text forms. {@link UUID#compareTo} is not used because it treats
-     * the bits as signed.
+     * Orders IDs as unsigned numbers, which is creation time first. {@link UUID#compareTo} is
+     * signed.
      */
     @Override
     public int compareTo(RecordId other) {

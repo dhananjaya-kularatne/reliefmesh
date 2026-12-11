@@ -34,11 +34,7 @@ class PNCounterPropertiesTest {
         CrdtLaws.assertIdempotent(PNCounterPropertiesTest::randomCounter);
     }
 
-    /**
-     * Replicas add and subtract on their own copies and send each change as a delta. The
-     * deltas reach another replica in a random order, some of them twice. The value must still
-     * be exact.
-     */
+    /** Deltas arrive in random order, some twice, and the value must still be exact. */
     @Test
     void deltasInAnyOrderAndRepeatedGiveTheExactValue() {
         Randomized.check(random -> {

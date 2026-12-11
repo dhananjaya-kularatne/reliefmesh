@@ -5,11 +5,7 @@ import java.util.Comparator;
 import java.util.Objects;
 
 /**
- * A unique tag for one event: the replica that made it and that replica's event number, for
- * example {@code phone-kamal:3} for the third event made on Kamal's phone.
- *
- * <p>A replica numbers its own events 1, 2, 3 and so on, so two events can never get the same
- * dot, and no coordination is needed to make one.
+ * A unique tag for one event: the replica and its event number, for example {@code phone-kamal:3}.
  */
 public record Dot(ReplicaId replica, long counter) implements Comparable<Dot> {
 

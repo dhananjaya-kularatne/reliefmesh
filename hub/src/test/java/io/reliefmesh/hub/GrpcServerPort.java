@@ -3,10 +3,7 @@ package io.reliefmesh.hub;
 import org.springframework.context.ApplicationListener;
 import org.springframework.grpc.server.lifecycle.GrpcServerStartedEvent;
 
-/**
- * Remembers the port the gRPC server started on. Tests start it on a random free port, so
- * several test runs on one machine never collide.
- */
+/** Remembers the random port the gRPC server started on in tests. */
 public class GrpcServerPort implements ApplicationListener<GrpcServerStartedEvent> {
 
     private volatile int port = -1;

@@ -18,8 +18,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
 /**
- * The sync promise: however devices change records offline, and however often the connection
- * drops, once every device syncs over a working connection they all hold the same records.
+ * However devices edit offline and however often the connection drops, they end with the same
+ * records.
  */
 class SyncConvergenceTest {
 

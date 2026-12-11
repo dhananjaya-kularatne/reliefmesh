@@ -3,12 +3,8 @@ package io.reliefmesh.hub;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * The hub's settings, from {@code reliefmesh.hub.*} properties or the matching environment
- * variables, such as {@code RELIEFMESH_HUB_ID}.
- *
- * @param id this hub's ID, such as {@code hub-colombo}. It names the hub's sequence of
- *           changes, so every hub needs its own, and it must never change: devices would
- *           otherwise download everything again.
+ * The hub's settings. {@code id} names its sequence of changes, so it must be unique and never
+ * change.
  */
 @ConfigurationProperties("reliefmesh.hub")
 public record HubProperties(String id) {

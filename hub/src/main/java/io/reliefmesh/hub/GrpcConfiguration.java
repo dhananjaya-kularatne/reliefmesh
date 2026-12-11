@@ -29,10 +29,7 @@ class GrpcConfiguration {
     }
 
     /**
-     * Answers a request the hub rejects, such as a malformed record or a change that cannot be
-     * merged, with {@code INVALID_ARGUMENT} and the reason. Retrying such a request will not
-     * help, which this status tells the device. Any other error is left to the default
-     * handling, and the device retries later.
+     * Answers a rejected request with {@code INVALID_ARGUMENT}, telling the device not to retry it.
      */
     @Bean
     GrpcExceptionHandler invalidRequests() {

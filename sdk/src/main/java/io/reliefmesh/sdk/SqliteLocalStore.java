@@ -20,15 +20,8 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * {@link LocalStore} in a SQLite file, for real devices. Everything survives a restart.
- *
- * <p>Each record is stored whole in its Protobuf form, the same bytes that travel to the
- * hub; so is each outbox entry. A device only ever looks records up by ID or lists them all,
- * so it needs no columns per field.
- *
- * <p>Every change runs in one transaction. SQLite writes with {@code synchronous=FULL}, so a
- * change is on disk before the method returns, even if the device loses power right after.
- * Any failure throws {@link LocalStoreException} and leaves the store as it was.
+ * {@link LocalStore} in a SQLite file. Records are stored as Protobuf, and each change is on disk
+ * before it returns.
  */
 public final class SqliteLocalStore implements LocalStore {
 

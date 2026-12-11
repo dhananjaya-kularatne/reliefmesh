@@ -16,10 +16,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/**
- * The behaviour every {@link LocalStore} must have. Each implementation's test class extends
- * this and says how to create an empty store.
- */
+/** The behaviour every {@link LocalStore} must have. Each implementation's test extends this. */
 abstract class LocalStoreContract {
 
     static final ReplicaId KAMAL = ReplicaId.of("phone-kamal");
