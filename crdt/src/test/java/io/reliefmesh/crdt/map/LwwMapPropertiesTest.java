@@ -40,9 +40,7 @@ class LwwMapPropertiesTest {
     }
 
     /**
-     * Replicas with badly set clocks put and remove fields. Two receivers get every change, each
-     * in its own random order and some twice. Both must end identical, with every field holding
-     * its latest write.
+     * Two receivers get every change in their own random order, some twice, and must end identical.
      */
     @Test
     void receiversConvergeOnTheLatestWriteOfEachField() {
@@ -99,9 +97,8 @@ class LwwMapPropertiesTest {
     }
 
     /**
-     * A random map over three keys with timestamps from a small range, so that ties occur
-     * often. Each write's value, including whether it is a removal, is derived from its key and
-     * timestamp, because in the real system one timestamp on one field is exactly one write.
+     * A random map with timestamps from a small range so ties are common. One timestamp on one key
+     * is always one write.
      */
     private static LwwMap<String, String> randomMap(Random random) {
         Map<String, LwwRegister<Optional<String>>> fields = new HashMap<>();

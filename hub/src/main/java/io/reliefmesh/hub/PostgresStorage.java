@@ -25,16 +25,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * {@link Storage} in PostgreSQL, for the hub service in production.
- *
- * <p>Each record is a row in {@code records} with its kind and position, plus one row per
- * field in {@code record_fields} with the value and the timestamp of the write that set it.
- * Merging happens in Java, with {@link ReliefRecord#merge}, so there is exactly one
- * implementation of the merge rules; the database only stores the result.
- *
- * <p>{@link #merge} runs in one transaction, so a batch is stored completely or not at all,
- * even if the database fails halfway. Errors are never caught here: they reach the hub, which
- * then does not confirm the push.
+ * {@link Storage} in PostgreSQL. Merging happens in Java, and each batch is stored in one
+ * transaction.
  */
 public final class PostgresStorage implements Storage {
 

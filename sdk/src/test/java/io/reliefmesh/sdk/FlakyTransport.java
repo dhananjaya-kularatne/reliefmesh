@@ -9,10 +9,7 @@ import java.io.UncheckedIOException;
 import java.util.Random;
 import java.util.function.Supplier;
 
-/**
- * A connection that drops calls at random, the two ways a real one does: before the request
- * reaches the hub, or after the hub handled it but before the answer arrives.
- */
+/** A connection that drops calls at random, before or after the hub handles them. */
 final class FlakyTransport implements SyncTransport {
 
     private final SyncTransport hub;

@@ -21,13 +21,8 @@ import java.util.Optional;
 import java.util.TreeMap;
 
 /**
- * Converts the sync messages between their Java types and their Protobuf form on the
- * network.
- *
- * <p>Converting from Protobuf builds the Java types through their constructors, so a message
- * from the network gets exactly the same checks as one created locally. Anything that does not
- * describe a valid message, such as an unknown record kind, a malformed ID, a field without a
- * timestamp or a field named twice, throws {@link IllegalArgumentException}.
+ * Converts sync messages to and from Protobuf. Invalid messages throw {@link
+ * IllegalArgumentException}.
  */
 public final class SyncProtos {
 

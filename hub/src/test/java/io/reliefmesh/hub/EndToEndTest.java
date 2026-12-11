@@ -26,8 +26,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
- * The whole system as it will be used: two phones, each with its own SQLite file, syncing
- * over the network with the hub service, which stores records in PostgreSQL.
+ * Two phones, each with its own SQLite file, syncing over gRPC with the hub service on PostgreSQL.
  */
 @HubIntegrationTest
 class EndToEndTest {

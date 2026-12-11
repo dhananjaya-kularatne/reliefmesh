@@ -10,28 +10,8 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * An observed-remove set with add-wins semantics, such as the list of missing persons.
- *
- * <p>Every add gives the element a new {@link Dot}, a tag unique to that add. A remove deletes
- * only the dots its replica has seen. So when one replica removes an element while another
- * adds it at the same time, the add's new dot was not seen by the remove and survives: the
- * add wins. For a missing persons list, a new report is never lost to a concurrent "found".
- *
- * <p>The state has two parts:
- *
- * <ul>
- *   <li>{@code entries}: each element in the set, with the dots of the adds that keep it there.
- *   <li>{@code context}: every dot this replica has seen, including the dots of adds that were
- *       later removed. It is what lets a merge tell "removed here" apart from "not seen here
- *       yet".
- * </ul>
- *
- * <p>The context grows with every add and is never shrunk here. Compacting it is part of
- * garbage collection, which needs agreement between replicas and is handled separately.
- *
- * <p>Immutable: changes return a new set.
- *
- * @param <E> the type of the elements
+ * An add-wins observed-remove set. Each add gets a unique dot, and a remove deletes only the dots
+ * it has seen. Immutable.
  */
 public record OrSet<E>(Map<E, Set<Dot>> entries, Set<Dot> context) implements Crdt<OrSet<E>> {
 
@@ -75,9 +55,8 @@ public record OrSet<E>(Map<E, Set<Dot>> entries, Set<Dot> context) implements Cr
     }
 
     /**
-     * Returns only the change that adding {@code element} on {@code replica} makes. The add
-     * gets a new dot, and also replaces the element's older dots, which keeps one dot per add
-     * instead of letting them pile up.
+     * Returns only the change that adding {@code element} makes: a new dot that replaces its older
+     * ones.
      */
     public OrSet<E> addDelta(ReplicaId replica, E element) {
         Objects.requireNonNull(replica, "replica");
@@ -89,9 +68,8 @@ public record OrSet<E>(Map<E, Set<Dot>> entries, Set<Dot> context) implements Cr
     }
 
     /**
-     * Returns only the change that removing {@code element} makes: the dots of the adds this
-     * replica has seen, marked as seen and no longer present. Adds this replica has not seen
-     * are not affected. Removing an element that is not in the set changes nothing.
+     * Returns only the change that removing {@code element} makes. Adds this replica has not seen
+     * stay.
      */
     public OrSet<E> removeDelta(E element) {
         Objects.requireNonNull(element, "element");
@@ -108,11 +86,7 @@ public record OrSet<E>(Map<E, Set<Dot>> entries, Set<Dot> context) implements Cr
         return merge(removeDelta(element));
     }
 
-    /**
-     * For each element, keeps a dot if both sides have it, or if one side has it and the other
-     * side has never seen it. A dot one side has seen but no longer has was removed there, so
-     * it is dropped. The contexts are combined.
-     */
+    /** Keeps a dot if both sides have it, or one side has it and the other has never seen it. */
     @Override
     public OrSet<E> merge(OrSet<E> other) {
         Objects.requireNonNull(other, "other");

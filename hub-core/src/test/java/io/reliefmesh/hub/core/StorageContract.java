@@ -14,10 +14,7 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/**
- * The behaviour every {@link Storage} must have. Each implementation's test class extends this
- * and says how to create an empty storage.
- */
+/** The behaviour every {@link Storage} must have. Each implementation's test extends this. */
 public abstract class StorageContract {
 
     private Storage storage;

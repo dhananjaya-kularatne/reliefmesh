@@ -39,8 +39,7 @@ public final class InMemoryLocalStore implements LocalStore {
     public void applyPulled(List<ReliefRecord> pulled, Cursor cursor) {
         Objects.requireNonNull(pulled, "pulled");
         Objects.requireNonNull(cursor, "cursor");
-        // Work out every merged record first, so a record that cannot be merged throws before
-        // anything is stored.
+        // Merge everything first, so a bad record throws before anything is stored.
         Map<RecordId, ReliefRecord> merged = new LinkedHashMap<>();
         for (ReliefRecord record : pulled) {
             ReliefRecord current = merged.containsKey(record.id()) ? merged.get(record.id()) : records.get(record.id());

@@ -23,16 +23,7 @@ import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
 
 /**
- * A volunteer's device: what an app uses to create and change relief records, with or
- * without a connection.
- *
- * <p>Every change is saved on the device straight away and added to its outbox, to be sent the
- * next time the device syncs. The device stamps each change with its hybrid logical clock,
- * which continues from the last timestamp it issued after a restart, so a newer change always
- * wins over an older one from the same device, even if the device's clock was reset.
- *
- * <p>Thread-safe: an app may change records on one thread while another syncs. A sync does
- * not block changes while it waits for the network.
+ * A volunteer's device: creates and changes records offline and syncs them with a hub. Thread-safe.
  */
 public final class Device {
 
@@ -45,16 +36,7 @@ public final class Device {
     private final ReentrantLock syncLock = new ReentrantLock();
 
     /**
-     * Opens a device on {@code store}.
-     *
-     * @param id            the device's ID, which must stay the same for the same store
-     * @param store         where the device keeps its records
-     * @param physicalClock the device's clock; {@link PhysicalClock#system()} on a real device
-     * @param random        the source of record IDs; a {@link java.security.SecureRandom} on a
-     *                      real device
-     * @param maxDrift      how far ahead of this device's clock another device's timestamps
-     *                      may be before they are refused
-     * @throws IllegalArgumentException if the store holds changes made by another device
+     * Opens a device on {@code store}. Throws if the store holds changes made by another device.
      */
     public Device(ReplicaId id, LocalStore store, PhysicalClock physicalClock, RandomGenerator random,
                   Duration maxDrift) {
@@ -72,12 +54,7 @@ public final class Device {
         return id;
     }
 
-    /**
-     * Creates a record with {@code values} set and returns its ID.
-     *
-     * @throws IllegalArgumentException if a field does not belong to {@code kind} or a value
-     *                                  does not fit its field; then nothing is saved
-     */
+    /** Creates a record with {@code values} set and returns its ID. */
     public RecordId create(RecordKind kind, Map<String, String> values) {
         lock.lock();
         try {
@@ -89,12 +66,7 @@ public final class Device {
         }
     }
 
-    /**
-     * Sets {@code field} of a record to {@code value}.
-     *
-     * @throws IllegalArgumentException if the device has no such record, the field does not
-     *                                  belong to it or the value does not fit the field
-     */
+    /** Sets {@code field} of a record to {@code value}. */
     public void set(RecordId recordId, String field, String value) {
         lock.lock();
         try {
@@ -106,12 +78,7 @@ public final class Device {
         }
     }
 
-    /**
-     * Clears {@code field} of a record.
-     *
-     * @throws IllegalArgumentException if the device has no such record or the field does not
-     *                                  belong to it
-     */
+    /** Clears {@code field} of a record. */
     public void clear(RecordId recordId, String field) {
         lock.lock();
         try {
@@ -129,22 +96,15 @@ public final class Device {
     }
 
     /**
-     * Moves the clock past the latest timestamp in {@code record}, so a change made after
-     * seeing it wins over it, even if this device's clock is behind the device that wrote it.
-     * Done just before each change rather than when records arrive, so it also holds after a
-     * restart, when the clock resumes from this device's own last change.
-     *
-     * <p>A timestamp too far in the future (more than {@code maxDrift} ahead) is not adopted:
-     * one device with a broken clock must not drag every other clock forward. The record is
-     * still kept, because the hub already accepted it, but a change made here may then lose to
-     * it until real time catches up.
+     * Moves the clock past the record's latest timestamp, so a change made after seeing it wins.
+     * Timestamps too far ahead are ignored.
      */
     private void observe(ReliefRecord record) {
         InMemoryLocalStore.latestIn(record).ifPresent(latest -> {
             try {
                 clock.update(latest);
             } catch (ClockDriftException tooFarAhead) {
-                // Kept as it is; see above.
+                // Too far ahead: not adopted, so one broken clock cannot drag ours forward.
             }
         });
     }
@@ -170,20 +130,8 @@ public final class Device {
     }
 
     /**
-     * Syncs with a hub: sends every change waiting in the outbox, then receives every record
-     * that changed on the hub since the last sync.
-     *
-     * <p>Changes are sent in batches, and each batch leaves the outbox once the hub confirms
-     * it. Received records are saved page by page together with the cursor, so the next sync
-     * continues where this one ended.
-     *
-     * <p>If the connection fails, the exception is thrown and what finished before it stays
-     * done. Nothing is lost: unconfirmed changes stay in the outbox and are sent again at the
-     * next sync, which is safe because a hub merging a change twice changes nothing. Changes
-     * may be made while a sync runs; they are sent by this sync or the next one.
-     *
-     * @return how many changes were sent and how many records were received
-     * @throws IllegalStateException if the hub's answer does not match what was sent
+     * Sends the outbox in batches, then pulls what changed on the hub. A failed sync loses nothing;
+     * unsent changes go next time.
      */
     public SyncResult sync(SyncTransport transport) {
         Objects.requireNonNull(transport, "transport");

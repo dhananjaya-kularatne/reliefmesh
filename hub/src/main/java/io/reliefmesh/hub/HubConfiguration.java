@@ -9,12 +9,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 
-/**
- * Connects the hub logic from {@code hub-core} to PostgreSQL.
- *
- * <p>{@link Hub} must be called from one thread at a time. The network endpoint that calls it
- * is responsible for that.
- */
+/** Connects the hub logic to PostgreSQL. */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(HubProperties.class)
 class HubConfiguration {

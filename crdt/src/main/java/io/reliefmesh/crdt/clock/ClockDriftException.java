@@ -1,13 +1,6 @@
 package io.reliefmesh.crdt.clock;
 
-/**
- * Thrown when a received timestamp is further ahead of the local physical clock than the
- * allowed maximum drift.
- *
- * <p>The clock refuses to adopt such a timestamp, because doing so would drag every later
- * local timestamp into the future. The caller decides what to do with the message that
- * carried it, for example quarantining it for review.
- */
+/** Thrown when a received timestamp is further ahead of the local clock than the allowed drift. */
 public final class ClockDriftException extends RuntimeException {
 
     private static final long serialVersionUID = 1L;

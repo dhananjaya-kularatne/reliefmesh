@@ -4,11 +4,8 @@ import java.util.Random;
 import java.util.function.Consumer;
 
 /**
- * Runs a randomized check many times, each time with fresh random inputs.
- *
- * <p>Every case gets its own seed. The same seed always produces the same random inputs, so a
- * failure can be reproduced exactly: the error names the seed of the failing case, and running
- * the build with {@code -Dreliefmesh.seed=<seed>} replays only that case.
+ * Runs a randomized check many times. A failure names its seed; {@code -Dreliefmesh.seed=<seed>}
+ * replays it.
  */
 public final class Randomized {
 

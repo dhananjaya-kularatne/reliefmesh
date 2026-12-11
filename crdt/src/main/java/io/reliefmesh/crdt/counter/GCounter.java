@@ -8,19 +8,7 @@ import java.util.Objects;
 import java.util.SortedMap;
 import java.util.TreeMap;
 
-/**
- * A grow-only counter: a number that can only go up, such as the number of people rescued.
- *
- * <p>Each replica keeps its own running count, and the value is the sum of all of them, for
- * example {@code {phone-kamal=5, phone-nimali=3}} has the value 8. Merging keeps the larger
- * count for each replica. A count only ever grows, so the larger one already includes the
- * smaller one, and receiving the same change twice cannot count it twice.
- *
- * <p>A replica must only increment its own count. Two replicas incrementing the same entry
- * independently would both write "my count is now N", and one of the increments would be lost.
- *
- * <p>Immutable: changes return a new counter. Replicas with a count of zero are not stored.
- */
+/** A grow-only counter. Each replica keeps its own count, and the value is their sum. Immutable. */
 public record GCounter(SortedMap<ReplicaId, Long> counts) implements Crdt<GCounter> {
 
     private static final GCounter EMPTY = new GCounter(new TreeMap<>());
@@ -66,11 +54,8 @@ public record GCounter(SortedMap<ReplicaId, Long> counts) implements Crdt<GCount
     }
 
     /**
-     * Returns only the change that adding {@code amount} for {@code replica} makes: a counter
-     * holding that replica's new count and nothing else. This is what gets sent to other
-     * replicas. Merge it into this counter to apply it locally.
-     *
-     * @throws IllegalArgumentException if {@code amount} is not positive
+     * Returns only the change that adding {@code amount} for {@code replica} makes, to send to
+     * other replicas.
      */
     public GCounter incrementDelta(ReplicaId replica, long amount) {
         Objects.requireNonNull(replica, "replica");

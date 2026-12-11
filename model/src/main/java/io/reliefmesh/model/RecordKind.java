@@ -6,13 +6,7 @@ import static io.reliefmesh.model.FieldType.TEXT;
 import java.util.Map;
 import java.util.Objects;
 
-/**
- * The kinds of record volunteers create, and the fields each kind has.
- *
- * <p>The list of fields is fixed per kind, so a misspelled field name is rejected instead of
- * silently creating a new field that nobody reads. All fields are optional: a volunteer with
- * little time may only know the location.
- */
+/** The kinds of record volunteers create, each with a fixed set of optional fields. */
 public enum RecordKind {
 
     /** People who need to be rescued. */
@@ -56,11 +50,7 @@ public enum RecordKind {
         return fields;
     }
 
-    /**
-     * Returns the type of {@code field}.
-     *
-     * @throws IllegalArgumentException if this kind has no such field
-     */
+    /** Returns the type of {@code field}, or throws if this kind has no such field. */
     public FieldType typeOf(String field) {
         FieldType type = fields.get(Objects.requireNonNull(field, "field"));
         if (type == null) {
@@ -69,11 +59,7 @@ public enum RecordKind {
         return type;
     }
 
-    /**
-     * Checks that {@code field} belongs to this kind and that {@code value} is allowed in it.
-     *
-     * @throws IllegalArgumentException if either is not the case
-     */
+    /** Throws if {@code field} does not belong to this kind or {@code value} does not fit it. */
     public void requireValid(String field, String value) {
         typeOf(field).require(value);
     }

@@ -4,11 +4,8 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
- * What a field of a record may hold. Every value is stored as text, and the type decides which
- * texts are allowed.
- *
- * <p>Each allowed value has exactly one spelling. A count is {@code "4"}, never {@code "04"}
- * or {@code " 4"}, so two replicas that hold the same value always hold the same text.
+ * What a field may hold. Each value has exactly one spelling, so equal values are always equal
+ * text.
  */
 public enum FieldType {
 
@@ -36,11 +33,7 @@ public enum FieldType {
     /** Returns whether {@code value} is allowed in a field of this type. */
     public abstract boolean accepts(String value);
 
-    /**
-     * Returns {@code value} if it is allowed in a field of this type.
-     *
-     * @throws IllegalArgumentException if it is not
-     */
+    /** Returns {@code value} if it is allowed in a field of this type, or throws. */
     public String require(String value) {
         Objects.requireNonNull(value, "value");
         if (!accepts(value)) {

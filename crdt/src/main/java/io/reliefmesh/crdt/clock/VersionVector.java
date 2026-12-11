@@ -9,15 +9,8 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
- * Records how many changes from each replica have been seen, for example
- * {@code {hub-colombo: 3, hub-gampaha: 5}}.
- *
- * <p>Comparing two version vectors tells whether one replica has seen everything the other
- * has, or whether each has seen changes the other is missing. Sync uses this to work out what
- * to send.
- *
- * <p>A version vector is immutable: {@link #increment} and {@link #merge} return a new one.
- * Replicas with a count of zero are not stored, so {@code {a: 0}} and {@code {}} are equal.
+ * How many changes from each replica have been seen, for example {@code {hub-colombo: 3}}.
+ * Immutable.
  */
 public record VersionVector(SortedMap<ReplicaId, Long> counters) {
 

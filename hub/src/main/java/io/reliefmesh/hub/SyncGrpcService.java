@@ -10,15 +10,7 @@ import io.reliefmesh.sync.grpc.v1.PushResponse;
 import io.reliefmesh.sync.grpc.v1.SyncServiceGrpc;
 import java.util.Objects;
 
-/**
- * The hub's sync endpoint on the network. It only converts between Protobuf and the Java
- * types and calls {@link Hub}; the sync logic itself lives in {@code hub-core}.
- *
- * <p>The gRPC server runs every call on the hub's single thread (see
- * {@link GrpcConfiguration}), so calls reach {@link Hub} one at a time, as it requires.
- * Invalid requests throw {@link IllegalArgumentException}, which the client receives as
- * {@code INVALID_ARGUMENT}.
- */
+/** The hub's gRPC endpoint. It only converts between Protobuf and Java and calls {@link Hub}. */
 final class SyncGrpcService extends SyncServiceGrpc.SyncServiceImplBase {
 
     private final Hub hub;

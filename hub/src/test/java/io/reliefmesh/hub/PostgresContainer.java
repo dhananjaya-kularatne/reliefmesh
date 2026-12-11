@@ -5,11 +5,7 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.context.annotation.Bean;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/**
- * A real PostgreSQL in Docker for tests. Spring Boot points the hub's database connection at
- * it. Test classes that import this share one container, because Spring reuses the same test
- * context.
- */
+/** A real PostgreSQL in Docker for tests, shared by every test class. */
 @TestConfiguration(proxyBeanMethods = false)
 public class PostgresContainer {
 

@@ -130,8 +130,8 @@ class SyncGrpcServiceTest {
     }
 
     /**
-     * Many devices push at the same moment. The hub handles them one at a time, so every
-     * record is stored and the positions run 1, 2, 3 and so on without a gap or a clash.
+     * Many devices push at once. Every record is stored and positions run 1, 2, 3 with no gap or
+     * clash.
      */
     @Test
     void manyDevicesPushingAtOnceAreAllStored() throws Exception {

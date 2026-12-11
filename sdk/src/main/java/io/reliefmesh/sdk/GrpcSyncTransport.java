@@ -12,15 +12,8 @@ import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Reaches a hub over gRPC.
- *
- * <p>The app creates the channel and passes it in, because the right network library depends
- * on the platform: OkHttp on Android, Netty on a laptop, in-process in tests. The app also
- * owns the channel and shuts it down; one channel can serve many syncs.
- *
- * <p>Each call must finish within {@code timeout}, so a sync on a weak connection fails and is
- * retried later instead of hanging. Failures are thrown as gRPC's
- * {@link io.grpc.StatusRuntimeException}.
+ * Reaches a hub over gRPC on a channel the app provides. Each call has a deadline so a weak
+ * connection fails instead of hanging.
  */
 public final class GrpcSyncTransport implements SyncTransport {
 

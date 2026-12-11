@@ -10,15 +10,8 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * A district hub's sync logic: it takes in the changes devices push and hands out what
- * changed since a device's last pull.
- *
- * <p>Plain Java with no framework, network or database code. The {@code hub} service wires it
- * to gRPC and PostgreSQL; tests and the simulation wire it to {@link InMemoryStorage} and call
- * it directly.
- *
- * <p>Not thread-safe: calls must come from one thread at a time. This is what keeps positions
- * in order, as {@link Storage} explains.
+ * A hub's sync logic in plain Java: it takes in pushed changes and hands out what changed since a
+ * pull. Not thread-safe.
  */
 public final class Hub {
 
@@ -35,21 +28,14 @@ public final class Hub {
         return id;
     }
 
-    /**
-     * Merges a device's changes and stores them, all or none. Returns only once they are
-     * stored, so the device may then remove them from its outbox.
-     *
-     * @throws IllegalArgumentException if a change cannot be merged with the stored record;
-     *                                  then nothing is stored
-     */
+    /** Stores a device's changes, all or none, and answers only once they are stored. */
     public PushResponse push(PushRequest request) {
         storage.merge(request.changes());
         return new PushResponse(request.changes().size());
     }
 
     /**
-     * Returns the records that changed after the request's cursor, lowest position first, and
-     * the cursor to continue from.
+     * Returns the records that changed after the request's cursor, and the cursor to continue from.
      */
     public PullResponse pull(PullRequest request) {
         long from = request.positionFor(id);

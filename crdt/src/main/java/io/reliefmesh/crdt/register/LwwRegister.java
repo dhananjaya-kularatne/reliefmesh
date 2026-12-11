@@ -5,22 +5,8 @@ import io.reliefmesh.crdt.clock.HlcTimestamp;
 import java.util.Objects;
 
 /**
- * A last-writer-wins register: a single value, such as a shelter's status, where the write
- * with the latest timestamp wins.
- *
- * <p>Every write carries the {@link HlcTimestamp} it was made at. Merging keeps the write with
- * the larger timestamp. Timestamps from different replicas are never equal, so every replica
- * picks the same winner.
- *
- * <p>When two writes are made concurrently, the earlier-stamped one is discarded. That suits
- * values where only the current state matters, such as "full" or "has space". It does not suit
- * values where every write must be kept, such as a list of missing persons.
- *
- * <p>The register is its own delta: a write is sent as a register holding just that write.
- *
- * <p>Immutable: {@link #set} returns a new register.
- *
- * @param <V> the type of the value
+ * A last-writer-wins register: a single value where the write with the latest timestamp wins.
+ * Immutable.
  */
 public record LwwRegister<V>(V value, HlcTimestamp timestamp) implements Crdt<LwwRegister<V>> {
 
@@ -35,20 +21,15 @@ public record LwwRegister<V>(V value, HlcTimestamp timestamp) implements Crdt<Lw
     }
 
     /**
-     * Returns this register after a write of {@code value} at {@code timestamp}. If the
-     * register already holds a later write, the new write loses and nothing changes.
+     * Returns this register after a write of {@code value}, unless it already holds a later write.
      */
     public LwwRegister<V> set(V value, HlcTimestamp timestamp) {
         return merge(of(value, timestamp));
     }
 
     /**
-     * Keeps the write with the later timestamp.
-     *
-     * @throws IllegalStateException if both registers have the same timestamp but different
-     *     values. A timestamp identifies exactly one write, so this means a replica reused a
-     *     timestamp, which is a bug. Picking either value would silently lose the other and
-     *     could make replicas disagree.
+     * Keeps the later write. Throws if both have the same timestamp but different values, since
+     * that is a bug.
      */
     @Override
     public LwwRegister<V> merge(LwwRegister<V> other) {
