@@ -33,6 +33,10 @@
       <artifactId>sync-grpc</artifactId>
     </dependency>
     <dependency>
+      <groupId>io.grpc</groupId>
+      <artifactId>grpc-stub</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.xerial</groupId>
       <artifactId>sqlite-jdbc</artifactId>
     </dependency>
@@ -40,6 +44,17 @@
       <groupId>io.reliefmesh</groupId>
       <artifactId>crdt</artifactId>
       <type>test-jar</type>
+    </dependency>
+    <!-- Tests sync devices with the real hub logic, in memory. -->
+    <dependency>
+      <groupId>io.reliefmesh</groupId>
+      <artifactId>hub-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.grpc</groupId>
+      <artifactId>grpc-inprocess</artifactId>
+      <scope>test</scope>
     </dependency>
   </dependencies>
 </project>
