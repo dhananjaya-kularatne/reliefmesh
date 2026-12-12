@@ -10,14 +10,14 @@ import java.util.Objects;
 public enum RecordKind {
 
     /** People who need to be rescued. */
-    RESCUE_REQUEST(Map.of(
+    RESCUE_REQUEST(Priority.URGENT, Map.of(
             "location", TEXT,
             "people", COUNT,
             "situation", TEXT,
             "status", TEXT)),
 
     /** A shelter and how full it is. */
-    SHELTER_STATUS(Map.of(
+    SHELTER_STATUS(Priority.ROUTINE, Map.of(
             "name", TEXT,
             "location", TEXT,
             "capacity", COUNT,
@@ -25,24 +25,31 @@ public enum RecordKind {
             "status", TEXT)),
 
     /** Supplies needed at a place. */
-    SUPPLY_NEED(Map.of(
+    SUPPLY_NEED(Priority.ROUTINE, Map.of(
             "location", TEXT,
             "item", TEXT,
             "quantity", COUNT,
             "status", TEXT)),
 
     /** A person reported missing. */
-    MISSING_PERSON(Map.of(
+    MISSING_PERSON(Priority.URGENT, Map.of(
             "name", TEXT,
             "age", COUNT,
             "last_seen_location", TEXT,
             "contact", TEXT,
             "status", TEXT));
 
+    private final Priority priority;
     private final Map<String, FieldType> fields;
 
-    RecordKind(Map<String, FieldType> fields) {
+    RecordKind(Priority priority, Map<String, FieldType> fields) {
+        this.priority = priority;
         this.fields = fields;
+    }
+
+    /** Returns how soon records of this kind must travel. */
+    public Priority priority() {
+        return priority;
     }
 
     /** Returns the fields of this kind and their types. */
