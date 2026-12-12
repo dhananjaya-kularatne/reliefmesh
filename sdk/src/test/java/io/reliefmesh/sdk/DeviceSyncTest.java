@@ -79,9 +79,53 @@ class DeviceSyncTest {
         SyncResult nimaliSync = nimali.sync(transport);
 
         assertThat(kamalPushes).isEqualTo(3);
-        assertThat(kamalPulls).isEqualTo(3);
+        // One empty page of urgent kinds, then three pages of supply needs.
+        assertThat(kamalPulls).isEqualTo(4);
         assertThat(nimaliSync).isEqualTo(new SyncResult(0, 2_500));
         assertThat(nimali.records()).isEqualTo(kamal.records());
+    }
+
+    @Test
+    void urgentChangesAreSentFirst() {
+        for (int i = 0; i < 1_000; i++) {
+            kamal.create(RecordKind.SUPPLY_NEED, Map.of("quantity", Integer.toString(i)));
+        }
+        RecordId rescue = kamal.create(RecordKind.RESCUE_REQUEST, Map.of("people", "4"));
+
+        kamal.sync(transport);
+
+        assertThat(transport.pushes.getFirst().changes().getFirst().id()).isEqualTo(rescue);
+    }
+
+    @Test
+    void withAShortSignalUrgentRecordsArriveFirst() {
+        RecordId supply = kamal.create(RecordKind.SUPPLY_NEED, Map.of("item", "water"));
+        RecordId rescue = kamal.create(RecordKind.RESCUE_REQUEST, Map.of("people", "4"));
+        kamal.sync(transport);
+        SyncTransport signalLostAfterOnePull = new SyncTransport() {
+            private boolean pulledOnce;
+
+            @Override
+            public PushResponse push(PushRequest request) {
+                return transport.push(request);
+            }
+
+            @Override
+            public PullResponse pull(PullRequest request) {
+                if (pulledOnce) {
+                    throw new UncheckedIOException(new IOException("signal lost"));
+                }
+                pulledOnce = true;
+                return transport.pull(request);
+            }
+        };
+
+        assertThatThrownBy(() -> nimali.sync(signalLostAfterOnePull)).isInstanceOf(UncheckedIOException.class);
+        assertThat(nimali.get(rescue)).isPresent();
+        assertThat(nimali.get(supply)).isEmpty();
+
+        assertThat(nimali.sync(transport).pulled()).isEqualTo(1);
+        assertThat(nimali.get(supply)).isPresent();
     }
 
     @Test

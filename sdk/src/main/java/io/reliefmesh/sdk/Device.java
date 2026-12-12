@@ -4,6 +4,7 @@ import io.reliefmesh.crdt.ReplicaId;
 import io.reliefmesh.crdt.clock.ClockDriftException;
 import io.reliefmesh.crdt.clock.HybridLogicalClock;
 import io.reliefmesh.crdt.clock.PhysicalClock;
+import io.reliefmesh.model.Priority;
 import io.reliefmesh.model.RecordId;
 import io.reliefmesh.model.RecordKind;
 import io.reliefmesh.model.ReliefRecord;
@@ -130,8 +131,8 @@ public final class Device {
     }
 
     /**
-     * Sends the outbox in batches, then pulls what changed on the hub. A failed sync loses nothing;
-     * unsent changes go next time.
+     * Sends the outbox, then pulls what changed on the hub, urgent records first both ways.
+     * A failed sync loses nothing; unsent changes go next time.
      */
     public SyncResult sync(SyncTransport transport) {
         Objects.requireNonNull(transport, "transport");
@@ -157,31 +158,35 @@ public final class Device {
                 throw new IllegalStateException(
                         "the hub accepted " + response.accepted() + " of " + batch.size() + " changes");
             }
-            long last = batch.getLast().sequence();
+            List<Long> sent = batch.stream().map(OutboxEntry::sequence).toList();
             locked(() -> {
-                store.acknowledge(last);
+                store.acknowledge(sent);
                 return null;
             });
             pushed += batch.size();
         }
     }
 
+    // Urgent kinds first, each priority with its own cursor: a record never changes kind.
     private int pull(SyncTransport transport) {
         int pulled = 0;
-        PullResponse response;
-        do {
-            Optional<Cursor> cursor = locked(store::cursor);
-            PullRequest request = cursor
-                    .map(after -> PullRequest.after(after, SyncLimits.MAX_RECORDS_PER_MESSAGE))
-                    .orElseGet(() -> PullRequest.first(SyncLimits.MAX_RECORDS_PER_MESSAGE));
-            response = transport.pull(request);
-            PullResponse page = response;
-            locked(() -> {
-                store.applyPulled(page.records(), page.cursor());
-                return null;
-            });
-            pulled += page.records().size();
-        } while (response.hasMore());
+        for (Priority priority : Priority.values()) {
+            PullResponse response;
+            do {
+                Optional<Cursor> cursor = locked(() -> store.cursor(priority));
+                PullRequest request = cursor
+                        .map(after -> PullRequest.after(after, SyncLimits.MAX_RECORDS_PER_MESSAGE))
+                        .orElseGet(() -> PullRequest.first(SyncLimits.MAX_RECORDS_PER_MESSAGE))
+                        .only(priority.kinds());
+                response = transport.pull(request);
+                PullResponse page = response;
+                locked(() -> {
+                    store.applyPulled(priority, page.records(), page.cursor());
+                    return null;
+                });
+                pulled += page.records().size();
+            } while (response.hasMore());
+        }
         return pulled;
     }
 
