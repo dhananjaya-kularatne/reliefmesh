@@ -1,6 +1,7 @@
 package io.reliefmesh.hub.core;
 
 import io.reliefmesh.model.RecordId;
+import io.reliefmesh.model.RecordKind;
 import io.reliefmesh.model.ReliefRecord;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -10,6 +11,7 @@ import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 
 /** {@link Storage} in memory, for tests and the simulation. Not thread-safe. */
@@ -54,19 +56,25 @@ public final class InMemoryStorage implements Storage {
     }
 
     @Override
-    public List<StoredRecord> changedAfter(long position, int limit) {
+    public List<StoredRecord> changedAfter(long position, int limit, Set<RecordKind> kinds) {
         if (position < 0) {
             throw new IllegalArgumentException("position must not be negative: " + position);
         }
         if (limit < 1) {
             throw new IllegalArgumentException("limit must be at least 1: " + limit);
         }
+        if (kinds.isEmpty()) {
+            throw new IllegalArgumentException("kinds must not be empty");
+        }
         List<StoredRecord> changed = new ArrayList<>();
         for (RecordId id : byPosition.tailMap(position, false).values()) {
             if (changed.size() == limit) {
                 break;
             }
-            changed.add(records.get(id));
+            StoredRecord stored = records.get(id);
+            if (kinds.contains(stored.record().kind())) {
+                changed.add(stored);
+            }
         }
         return List.copyOf(changed);
     }
