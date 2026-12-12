@@ -5,12 +5,14 @@ import static io.reliefmesh.hub.core.TestRecords.NIMALI;
 import static io.reliefmesh.hub.core.TestRecords.at;
 import static io.reliefmesh.hub.core.TestRecords.id;
 import static io.reliefmesh.hub.core.TestRecords.rescue;
+import static io.reliefmesh.hub.core.TestRecords.supply;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.reliefmesh.model.RecordKind;
 import io.reliefmesh.model.ReliefRecord;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -112,6 +114,20 @@ public abstract class StorageContract {
         assertThat(storage.changedAfter(0, 2))
                 .extracting(StoredRecord::position)
                 .containsExactly(1L, 2L);
+    }
+
+    @Test
+    public void returnsOnlyTheRequestedKinds() {
+        storage.merge(List.of(rescue(1), supply(2), rescue(3), supply(4)));
+
+        assertThat(storage.changedAfter(0, 10, Set.of(RecordKind.RESCUE_REQUEST)))
+                .extracting(StoredRecord::position)
+                .containsExactly(1L, 3L);
+        assertThat(storage.changedAfter(1, 1, Set.of(RecordKind.SUPPLY_NEED)))
+                .extracting(StoredRecord::position)
+                .containsExactly(2L);
+        assertThat(storage.changedAfter(0, 10, Set.of(RecordKind.MISSING_PERSON))).isEmpty();
+        assertThatThrownBy(() -> storage.changedAfter(0, 10, Set.of())).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

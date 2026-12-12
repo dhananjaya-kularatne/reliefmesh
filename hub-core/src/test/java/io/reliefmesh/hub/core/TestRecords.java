@@ -27,6 +27,12 @@ public final class TestRecords {
         return new HlcTimestamp(wallTime, 0, replica);
     }
 
+    /** Returns a supply need created by Kamal, with the ID fixed by {@code seed}. */
+    public static ReliefRecord supply(long seed) {
+        return ReliefRecord.create(id(seed), RecordKind.SUPPLY_NEED,
+                Map.of("location", "Kaduwela", "item", "water"), at(1_000, KAMAL));
+    }
+
     /** Returns a rescue request created by Kamal, with the ID fixed by {@code seed}. */
     public static ReliefRecord rescue(long seed) {
         return ReliefRecord.create(id(seed), RecordKind.RESCUE_REQUEST,
