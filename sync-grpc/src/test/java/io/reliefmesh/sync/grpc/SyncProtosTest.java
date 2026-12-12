@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class SyncProtosTest {
@@ -82,13 +83,35 @@ class SyncProtosTest {
         PushResponse pushed = new PushResponse(2);
         PullRequest first = PullRequest.first(100);
         PullRequest later = PullRequest.after(new Cursor(COLOMBO, 17), 50);
+        PullRequest urgent = later.only(Set.of(RecordKind.RESCUE_REQUEST, RecordKind.MISSING_PERSON));
         PullResponse pulled = new PullResponse(List.of(rescue(1)), new Cursor(COLOMBO, 18), true);
 
         assertThat(SyncProtos.fromProto(SyncProtos.toProto(push))).isEqualTo(push);
         assertThat(SyncProtos.fromProto(SyncProtos.toProto(pushed))).isEqualTo(pushed);
         assertThat(SyncProtos.fromProto(SyncProtos.toProto(first))).isEqualTo(first);
         assertThat(SyncProtos.fromProto(SyncProtos.toProto(later))).isEqualTo(later);
+        assertThat(SyncProtos.fromProto(SyncProtos.toProto(urgent))).isEqualTo(urgent);
         assertThat(SyncProtos.fromProto(SyncProtos.toProto(pulled))).isEqualTo(pulled);
+    }
+
+    @Test
+    void aPullWithNoKindsFromAnOlderDeviceAsksForEveryKind() {
+        io.reliefmesh.sync.grpc.v1.PullRequest proto =
+                io.reliefmesh.sync.grpc.v1.PullRequest.newBuilder().setLimit(100).build();
+
+        assertThat(SyncProtos.fromProto(proto).kinds()).containsExactlyInAnyOrder(RecordKind.values());
+    }
+
+    @Test
+    void rejectsAPullForAnUnknownKind() {
+        io.reliefmesh.sync.grpc.v1.PullRequest proto = io.reliefmesh.sync.grpc.v1.PullRequest.newBuilder()
+                .setLimit(100)
+                .addKinds(io.reliefmesh.sync.grpc.v1.RecordKind.RECORD_KIND_UNSPECIFIED)
+                .build();
+
+        assertThatThrownBy(() -> SyncProtos.fromProto(proto))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("no known kind");
     }
 
     @Test

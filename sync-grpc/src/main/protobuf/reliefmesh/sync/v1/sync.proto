@@ -66,6 +66,8 @@ message PullRequest {
   // Not set on a device's first pull.
   Cursor after = 1;
   int32 limit = 2;
+  // The kinds of record wanted. Empty means every kind.
+  repeated RecordKind kinds = 3;
 }
 
 message PullResponse {

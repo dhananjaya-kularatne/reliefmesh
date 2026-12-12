@@ -66,7 +66,7 @@ class SyncGrpcServiceTest {
     }
 
     private static PullResponse pull(SyncServiceBlockingStub device, Optional<Cursor> after, int limit) {
-        return SyncProtos.fromProto(device.pull(SyncProtos.toProto(new PullRequest(after, limit))));
+        return SyncProtos.fromProto(device.pull(SyncProtos.toProto(after.map(cursor -> PullRequest.after(cursor, limit)).orElseGet(() -> PullRequest.first(limit)))));
     }
 
     @Test
