@@ -56,5 +56,6 @@ Early development. Working so far:
 - **Relief records.** Rescue requests, shelter status, supply needs and missing persons, with validated fields that merge field by field.
 - **District hub.** A Spring Boot service that stores records in PostgreSQL and serves devices over gRPC. Devices push their changes and pull everything that changed since their last sync.
 - **Client SDK.** Keeps records in SQLite on the device, so volunteers can create and change them with no connection. Changes wait in an outbox and are sent the next time the device reaches a hub; a dropped connection loses nothing.
+- **Sync on poor connections.** Rescue requests and missing persons travel before other records in both directions, so a short signal is spent on them first. Messages are compressed with gzip, about five times smaller for typical records. On a weak link the device retries with smaller batches instead of failing, and an interrupted sync resumes where it stopped.
 
-An end-to-end test runs two phones, each with its own SQLite file, syncing through the hub service and PostgreSQL. Next is making sync efficient on poor connections: compression, resumable transfers and priority ordering.
+An end-to-end test runs two phones, each with its own SQLite file, syncing through the hub service and PostgreSQL. Next is a simulator that runs thousands of volunteer devices going offline and online against a hub.

@@ -27,7 +27,16 @@ class SchemaTest {
                 .query(String.class)
                 .list();
 
-        assertThat(applied).containsExactly("1");
+        assertThat(applied).containsExactly("1", "2");
+    }
+
+    @Test
+    void indexesRecordsByKindAndPosition() {
+        String index = jdbc.sql("SELECT indexdef FROM pg_indexes WHERE indexname = 'records_kind_position'")
+                .query(String.class)
+                .single();
+
+        assertThat(index).contains("(kind, \"position\")");
     }
 
     private List<String> columns(String table) {

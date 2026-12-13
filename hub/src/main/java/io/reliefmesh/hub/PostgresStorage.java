@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -112,16 +113,21 @@ public final class PostgresStorage implements Storage {
     }
 
     @Override
-    public List<StoredRecord> changedAfter(long position, int limit) {
+    public List<StoredRecord> changedAfter(long position, int limit, Set<RecordKind> kinds) {
         if (position < 0) {
             throw new IllegalArgumentException("position must not be negative: " + position);
         }
         if (limit < 1) {
             throw new IllegalArgumentException("limit must be at least 1: " + limit);
         }
+        if (kinds.isEmpty()) {
+            throw new IllegalArgumentException("kinds must not be empty");
+        }
         List<Row> rows = jdbc.sql(SELECT_RECORDS.formatted(
-                        "(SELECT * FROM records WHERE position > :position ORDER BY position LIMIT :limit)"))
+                        "(SELECT * FROM records WHERE position > :position AND kind IN (:kinds)"
+                                + " ORDER BY position LIMIT :limit)"))
                 .param("position", position)
+                .param("kinds", kinds.stream().map(RecordKind::name).toList())
                 .param("limit", limit)
                 .query(PostgresStorage::row)
                 .list();

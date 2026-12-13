@@ -3,6 +3,7 @@ package io.reliefmesh.sdk;
 import com.google.protobuf.InvalidProtocolBufferException;
 import io.reliefmesh.crdt.ReplicaId;
 import io.reliefmesh.crdt.clock.HlcTimestamp;
+import io.reliefmesh.model.Priority;
 import io.reliefmesh.model.RecordId;
 import io.reliefmesh.model.ReliefRecord;
 import io.reliefmesh.sync.Cursor;
@@ -15,6 +16,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -26,7 +28,7 @@ import java.util.Optional;
 public final class SqliteLocalStore implements LocalStore {
 
     /** The version of the tables this code reads and writes. */
-    static final int SCHEMA_VERSION = 1;
+    static final int SCHEMA_VERSION = 2;
 
     private final Connection connection;
 
@@ -56,20 +58,26 @@ public final class SqliteLocalStore implements LocalStore {
         }
     }
 
-    /** Creates the tables in a new file. The file's {@code user_version} says which version it has. */
+    /** Upgrades the tables one version at a time; {@code user_version} holds the version. */
     private static void migrate(Connection connection) throws SQLException {
         int version;
         try (Statement statement = connection.createStatement();
              ResultSet result = statement.executeQuery("PRAGMA user_version")) {
             version = result.getInt(1);
         }
-        if (version == SCHEMA_VERSION) {
-            return;
-        }
-        if (version != 0) {
+        if (version > SCHEMA_VERSION) {
             throw new LocalStoreException("the store has version " + version
                     + ", but this code only knows version " + SCHEMA_VERSION);
         }
+        if (version < 1) {
+            createVersion1(connection);
+        }
+        if (version < 2) {
+            migrateToVersion2(connection);
+        }
+    }
+
+    private static void createVersion1(Connection connection) throws SQLException {
         try (Statement statement = connection.createStatement()) {
             statement.execute("CREATE TABLE records (id TEXT PRIMARY KEY, data BLOB NOT NULL)");
             // AUTOINCREMENT: a sequence is never given out twice, even after its entry is removed.
@@ -83,9 +91,44 @@ public final class SqliteLocalStore implements LocalStore {
                         last_logical    INTEGER,
                         last_replica    TEXT)""");
             statement.execute("INSERT INTO device_state (id) VALUES (1)");
-            statement.execute("PRAGMA user_version = " + SCHEMA_VERSION);
+            statement.execute("PRAGMA user_version = 1");
         }
         connection.commit();
+    }
+
+    /** Version 2 sends urgent changes first and keeps a cursor per priority. */
+    private static void migrateToVersion2(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            // The priority's position in Priority, so ORDER BY priority puts urgent changes first.
+            statement.execute("ALTER TABLE outbox ADD COLUMN priority INTEGER NOT NULL DEFAULT 0");
+            try (ResultSet result = statement.executeQuery("SELECT sequence, data FROM outbox");
+                 PreparedStatement update = connection.prepareStatement(
+                         "UPDATE outbox SET priority = ? WHERE sequence = ?")) {
+                while (result.next()) {
+                    update.setInt(1, rank(decode(result.getBytes(2))));
+                    update.setLong(2, result.getLong(1));
+                    update.executeUpdate();
+                }
+            }
+            statement.execute("""
+                    CREATE TABLE cursors (
+                        priority TEXT PRIMARY KEY,
+                        hub      TEXT    NOT NULL,
+                        position INTEGER NOT NULL)""");
+            // The old cursor covered every kind, so each priority can continue from it.
+            for (Priority priority : Priority.values()) {
+                statement.execute("INSERT INTO cursors (priority, hub, position) SELECT '" + priority.name()
+                        + "', cursor_hub, cursor_position FROM device_state WHERE cursor_hub IS NOT NULL");
+            }
+            statement.execute("ALTER TABLE device_state DROP COLUMN cursor_hub");
+            statement.execute("ALTER TABLE device_state DROP COLUMN cursor_position");
+            statement.execute("PRAGMA user_version = 2");
+        }
+        connection.commit();
+    }
+
+    private static int rank(ReliefRecord change) {
+        return change.kind().priority().ordinal();
     }
 
     @Override
@@ -93,8 +136,10 @@ public final class SqliteLocalStore implements LocalStore {
         Objects.requireNonNull(change, "change");
         inTransaction(() -> {
             writeRecord(merged(change));
-            try (PreparedStatement insert = connection.prepareStatement("INSERT INTO outbox (data) VALUES (?)")) {
+            try (PreparedStatement insert = connection.prepareStatement(
+                    "INSERT INTO outbox (data, priority) VALUES (?, ?)")) {
                 insert.setBytes(1, encode(change));
+                insert.setInt(2, rank(change));
                 insert.executeUpdate();
             }
             Optional<HlcTimestamp> latest = InMemoryLocalStore.latestIn(change);
@@ -111,18 +156,21 @@ public final class SqliteLocalStore implements LocalStore {
     }
 
     @Override
-    public void applyPulled(List<ReliefRecord> records, Cursor cursor) {
+    public void applyPulled(Priority priority, List<ReliefRecord> records, Cursor cursor) {
+        Objects.requireNonNull(priority, "priority");
         Objects.requireNonNull(records, "records");
         Objects.requireNonNull(cursor, "cursor");
         inTransaction(() -> {
             for (ReliefRecord record : records) {
                 writeRecord(merged(record));
             }
-            try (PreparedStatement update = connection.prepareStatement(
-                    "UPDATE device_state SET cursor_hub = ?, cursor_position = ?")) {
-                update.setString(1, cursor.hub().value());
-                update.setLong(2, cursor.position());
-                update.executeUpdate();
+            try (PreparedStatement upsert = connection.prepareStatement("""
+                    INSERT INTO cursors (priority, hub, position) VALUES (?, ?, ?)
+                    ON CONFLICT (priority) DO UPDATE SET hub = excluded.hub, position = excluded.position""")) {
+                upsert.setString(1, priority.name());
+                upsert.setString(2, cursor.hub().value());
+                upsert.setLong(3, cursor.position());
+                upsert.executeUpdate();
             }
         });
     }
@@ -179,7 +227,7 @@ public final class SqliteLocalStore implements LocalStore {
         return read(() -> {
             List<OutboxEntry> entries = new ArrayList<>();
             try (PreparedStatement select = connection.prepareStatement(
-                    "SELECT sequence, data FROM outbox ORDER BY sequence LIMIT ?")) {
+                    "SELECT sequence, data FROM outbox ORDER BY priority, sequence LIMIT ?")) {
                 select.setInt(1, limit);
                 try (ResultSet result = select.executeQuery()) {
                     while (result.next()) {
@@ -202,22 +250,31 @@ public final class SqliteLocalStore implements LocalStore {
     }
 
     @Override
-    public void acknowledge(long sequence) {
+    public void acknowledge(Collection<Long> sequences) {
+        List<Long> confirmed = List.copyOf(sequences);
         inTransaction(() -> {
-            try (PreparedStatement delete = connection.prepareStatement("DELETE FROM outbox WHERE sequence <= ?")) {
-                delete.setLong(1, sequence);
-                delete.executeUpdate();
+            try (PreparedStatement delete = connection.prepareStatement("DELETE FROM outbox WHERE sequence = ?")) {
+                for (long sequence : confirmed) {
+                    delete.setLong(1, sequence);
+                    delete.addBatch();
+                }
+                delete.executeBatch();
             }
         });
     }
 
     @Override
-    public Optional<Cursor> cursor() {
+    public Optional<Cursor> cursor(Priority priority) {
+        Objects.requireNonNull(priority, "priority");
         return read(() -> {
-            try (Statement statement = connection.createStatement();
-                 ResultSet result = statement.executeQuery("SELECT cursor_hub, cursor_position FROM device_state")) {
-                String hub = result.getString(1);
-                return hub == null ? Optional.empty() : Optional.of(new Cursor(ReplicaId.of(hub), result.getLong(2)));
+            try (PreparedStatement select = connection.prepareStatement(
+                    "SELECT hub, position FROM cursors WHERE priority = ?")) {
+                select.setString(1, priority.name());
+                try (ResultSet result = select.executeQuery()) {
+                    return result.next()
+                            ? Optional.of(new Cursor(ReplicaId.of(result.getString(1)), result.getLong(2)))
+                            : Optional.empty();
+                }
             }
         });
     }

@@ -18,7 +18,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 /**
  * Converts sync messages to and from Protobuf. Invalid messages throw {@link
@@ -34,7 +36,7 @@ public final class SyncProtos {
     public static io.reliefmesh.sync.grpc.v1.Record toProto(ReliefRecord record) {
         io.reliefmesh.sync.grpc.v1.Record.Builder proto = io.reliefmesh.sync.grpc.v1.Record.newBuilder()
                 .setId(record.id().toString())
-                .setKind(io.reliefmesh.sync.grpc.v1.RecordKind.valueOf(record.kind().name()));
+                .setKind(toProto(record.kind()));
         // Sorted, so the same record always becomes the same bytes.
         new TreeMap<>(record.fields().fields()).forEach((name, register) -> {
             Field.Builder field = Field.newBuilder()
@@ -48,14 +50,7 @@ public final class SyncProtos {
 
     public static ReliefRecord fromProto(io.reliefmesh.sync.grpc.v1.Record proto) {
         RecordId id = RecordId.parse(proto.getId());
-        RecordKind kind = switch (proto.getKind()) {
-            case RESCUE_REQUEST -> RecordKind.RESCUE_REQUEST;
-            case SHELTER_STATUS -> RecordKind.SHELTER_STATUS;
-            case SUPPLY_NEED -> RecordKind.SUPPLY_NEED;
-            case MISSING_PERSON -> RecordKind.MISSING_PERSON;
-            case RECORD_KIND_UNSPECIFIED, UNRECOGNIZED ->
-                    throw new IllegalArgumentException("record " + id + " has no known kind");
-        };
+        RecordKind kind = fromProto(proto.getKind(), "record " + id);
         Map<String, LwwRegister<Optional<String>>> fields = new HashMap<>();
         for (Field field : proto.getFieldsList()) {
             if (!field.hasTimestamp()) {
@@ -68,6 +63,21 @@ public final class SyncProtos {
             }
         }
         return new ReliefRecord(id, kind, new LwwMap<>(fields));
+    }
+
+    private static RecordKind fromProto(io.reliefmesh.sync.grpc.v1.RecordKind proto, String what) {
+        return switch (proto) {
+            case RESCUE_REQUEST -> RecordKind.RESCUE_REQUEST;
+            case SHELTER_STATUS -> RecordKind.SHELTER_STATUS;
+            case SUPPLY_NEED -> RecordKind.SUPPLY_NEED;
+            case MISSING_PERSON -> RecordKind.MISSING_PERSON;
+            case RECORD_KIND_UNSPECIFIED, UNRECOGNIZED ->
+                    throw new IllegalArgumentException(what + " has no known kind");
+        };
+    }
+
+    private static io.reliefmesh.sync.grpc.v1.RecordKind toProto(RecordKind kind) {
+        return io.reliefmesh.sync.grpc.v1.RecordKind.valueOf(kind.name());
     }
 
     static Timestamp toProto(HlcTimestamp timestamp) {
@@ -121,12 +131,17 @@ public final class SyncProtos {
         io.reliefmesh.sync.grpc.v1.PullRequest.Builder proto =
                 io.reliefmesh.sync.grpc.v1.PullRequest.newBuilder().setLimit(request.limit());
         request.after().ifPresent(cursor -> proto.setAfter(toProto(cursor)));
+        // Sorted, so the same request always becomes the same bytes.
+        request.kinds().stream().sorted().forEach(kind -> proto.addKinds(toProto(kind)));
         return proto.build();
     }
 
     public static PullRequest fromProto(io.reliefmesh.sync.grpc.v1.PullRequest proto) {
         Optional<Cursor> after = proto.hasAfter() ? Optional.of(fromProto(proto.getAfter())) : Optional.empty();
-        return new PullRequest(after, proto.getLimit());
+        Set<RecordKind> kinds = proto.getKindsList().isEmpty()
+                ? Set.of(RecordKind.values())
+                : proto.getKindsList().stream().map(kind -> fromProto(kind, "a pull")).collect(Collectors.toSet());
+        return new PullRequest(after, proto.getLimit(), kinds);
     }
 
     public static io.reliefmesh.sync.grpc.v1.PullResponse toProto(PullResponse response) {

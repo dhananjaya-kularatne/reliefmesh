@@ -12,8 +12,8 @@ import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Reaches a hub over gRPC on a channel the app provides. Each call has a deadline so a weak
- * connection fails instead of hanging.
+ * Reaches a hub over gRPC on a channel the app provides, compressed with gzip. Each call has a
+ * deadline so a weak connection fails instead of hanging.
  */
 public final class GrpcSyncTransport implements SyncTransport {
 
@@ -21,7 +21,8 @@ public final class GrpcSyncTransport implements SyncTransport {
     private final long timeoutMillis;
 
     public GrpcSyncTransport(Channel channel, Duration timeout) {
-        this.stub = SyncServiceGrpc.newBlockingStub(Objects.requireNonNull(channel, "channel"));
+        // gzip makes requests much smaller; every gRPC server can read it.
+        this.stub = SyncServiceGrpc.newBlockingStub(Objects.requireNonNull(channel, "channel")).withCompression("gzip");
         if (timeout.isNegative() || timeout.isZero()) {
             throw new IllegalArgumentException("timeout must be positive: " + timeout);
         }

@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.reliefmesh.crdt.ReplicaId;
+import io.reliefmesh.model.RecordKind;
 import io.reliefmesh.model.ReliefRecord;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class PullTest {
@@ -33,6 +35,22 @@ class PullTest {
         PullRequest pull = PullRequest.after(new Cursor(COLOMBO, 17), 100);
 
         assertThat(pull.positionFor(GAMPAHA)).isZero();
+    }
+
+    @Test
+    void aPullAsksForEveryKindUnlessLimited() {
+        PullRequest pull = PullRequest.after(new Cursor(COLOMBO, 17), 100);
+
+        assertThat(pull.kinds()).containsExactlyInAnyOrder(RecordKind.values());
+        assertThat(pull.only(Set.of(RecordKind.RESCUE_REQUEST)).kinds()).containsExactly(RecordKind.RESCUE_REQUEST);
+        assertThat(pull.only(Set.of(RecordKind.RESCUE_REQUEST)).positionFor(COLOMBO)).isEqualTo(17);
+    }
+
+    @Test
+    void rejectsAPullForNoKind() {
+        assertThatThrownBy(() -> PullRequest.first(100).only(Set.of()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("kind");
     }
 
     @Test

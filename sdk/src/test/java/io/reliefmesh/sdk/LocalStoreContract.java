@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.reliefmesh.crdt.ReplicaId;
 import io.reliefmesh.crdt.clock.HlcTimestamp;
+import io.reliefmesh.model.Priority;
 import io.reliefmesh.model.RecordId;
 import io.reliefmesh.model.RecordKind;
 import io.reliefmesh.model.ReliefRecord;
@@ -51,12 +52,18 @@ abstract class LocalStoreContract {
                 Map.of("location", "Kaduwela", "people", "4"), at(1_000, KAMAL));
     }
 
+    static ReliefRecord supply(long seed) {
+        return ReliefRecord.create(id(seed), RecordKind.SUPPLY_NEED,
+                Map.of("location", "Kaduwela", "item", "water"), at(1_000, KAMAL));
+    }
+
     @Test
     void startsEmpty() {
         assertThat(store.records()).isEmpty();
         assertThat(store.outbox(10)).isEmpty();
         assertThat(store.outboxSize()).isZero();
-        assertThat(store.cursor()).isEmpty();
+        assertThat(store.cursor(Priority.URGENT)).isEmpty();
+        assertThat(store.cursor(Priority.ROUTINE)).isEmpty();
         assertThat(store.lastIssued()).isEmpty();
         assertThat(store.get(id(1))).isEmpty();
     }
@@ -92,21 +99,31 @@ abstract class LocalStoreContract {
     }
 
     @Test
+    void urgentChangesLeaveTheOutboxFirst() {
+        store.applyLocal(supply(1));
+        store.applyLocal(rescue(2));
+        store.applyLocal(supply(3));
+        store.applyLocal(rescue(4));
+
+        assertThat(store.outbox(3)).extracting(OutboxEntry::sequence).containsExactly(2L, 4L, 1L);
+    }
+
+    @Test
     void acknowledgingRemovesOnlyTheConfirmedChanges() {
         store.applyLocal(rescue(1));
         store.applyLocal(rescue(2));
         store.applyLocal(rescue(3));
 
-        store.acknowledge(2);
+        store.acknowledge(List.of(1L, 3L));
 
-        assertThat(store.outbox(10)).containsExactly(new OutboxEntry(3, rescue(3)));
+        assertThat(store.outbox(10)).containsExactly(new OutboxEntry(2, rescue(2)));
         assertThat(store.outboxSize()).isEqualTo(1);
     }
 
     @Test
     void sequencesAreNeverReused() {
         store.applyLocal(rescue(1));
-        store.acknowledge(1);
+        store.acknowledge(List.of(1L));
 
         store.applyLocal(rescue(2));
 
@@ -115,18 +132,29 @@ abstract class LocalStoreContract {
 
     @Test
     void pulledRecordsAndTheCursorAreSaved() {
-        store.applyPulled(List.of(rescue(1), rescue(2)), new Cursor(COLOMBO, 2));
+        store.applyPulled(Priority.URGENT, List.of(rescue(1), rescue(2)), new Cursor(COLOMBO, 2));
 
         assertThat(store.records()).containsExactlyInAnyOrder(rescue(1), rescue(2));
-        assertThat(store.cursor()).contains(new Cursor(COLOMBO, 2));
+        assertThat(store.cursor(Priority.URGENT)).contains(new Cursor(COLOMBO, 2));
         assertThat(store.outbox(10)).isEmpty();
+    }
+
+    @Test
+    void eachPriorityKeepsItsOwnCursor() {
+        store.applyPulled(Priority.URGENT, List.of(rescue(1)), new Cursor(COLOMBO, 5));
+        store.applyPulled(Priority.ROUTINE, List.of(supply(2)), new Cursor(COLOMBO, 3));
+        store.applyPulled(Priority.URGENT, List.of(), new Cursor(COLOMBO, 7));
+
+        assertThat(store.cursor(Priority.URGENT)).contains(new Cursor(COLOMBO, 7));
+        assertThat(store.cursor(Priority.ROUTINE)).contains(new Cursor(COLOMBO, 3));
     }
 
     @Test
     void pulledRecordsKeepChangesNotYetSent() {
         store.applyLocal(rescue(1).setDelta("situation", "roof", at(2_000, KAMAL)));
 
-        store.applyPulled(List.of(rescue(1).setDelta("people", "6", at(2_000, NIMALI))), new Cursor(COLOMBO, 1));
+        store.applyPulled(Priority.URGENT, List.of(rescue(1).setDelta("people", "6", at(2_000, NIMALI))),
+                new Cursor(COLOMBO, 1));
 
         ReliefRecord record = store.get(id(1)).orElseThrow();
         assertThat(record.get("situation")).contains("roof");
@@ -138,7 +166,8 @@ abstract class LocalStoreContract {
     void lastIssuedIsTheLatestLocalTimestamp() {
         store.applyLocal(rescue(1).setDelta("people", "6", at(5_000, KAMAL)));
         store.applyLocal(rescue(1).setDelta("situation", "roof", at(3_000, KAMAL)));
-        store.applyPulled(List.of(rescue(2).setDelta("people", "2", at(9_000, NIMALI))), new Cursor(COLOMBO, 1));
+        store.applyPulled(Priority.URGENT, List.of(rescue(2).setDelta("people", "2", at(9_000, NIMALI))),
+                new Cursor(COLOMBO, 1));
 
         assertThat(store.lastIssued()).contains(at(5_000, KAMAL));
     }
@@ -169,10 +198,11 @@ abstract class LocalStoreContract {
         store.applyLocal(rescue(1));
         ReliefRecord wrongKind = ReliefRecord.empty(id(1), RecordKind.SHELTER_STATUS);
 
-        assertThatThrownBy(() -> store.applyPulled(List.of(rescue(2), wrongKind), new Cursor(COLOMBO, 2)))
+        assertThatThrownBy(() -> store.applyPulled(Priority.URGENT, List.of(rescue(2), wrongKind),
+                new Cursor(COLOMBO, 2)))
                 .isInstanceOf(IllegalArgumentException.class);
 
         assertThat(store.get(id(2))).isEmpty();
-        assertThat(store.cursor()).isEmpty();
+        assertThat(store.cursor(Priority.URGENT)).isEmpty();
     }
 }

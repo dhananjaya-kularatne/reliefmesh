@@ -5,10 +5,12 @@ import static io.reliefmesh.hub.core.TestRecords.NIMALI;
 import static io.reliefmesh.hub.core.TestRecords.at;
 import static io.reliefmesh.hub.core.TestRecords.id;
 import static io.reliefmesh.hub.core.TestRecords.rescue;
+import static io.reliefmesh.hub.core.TestRecords.supply;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.reliefmesh.crdt.ReplicaId;
+import io.reliefmesh.model.Priority;
 import io.reliefmesh.model.RecordKind;
 import io.reliefmesh.model.ReliefRecord;
 import io.reliefmesh.sync.Cursor;
@@ -33,6 +35,25 @@ class HubTest {
         assertThat(nimalis.records()).containsExactly(rescue(1));
         assertThat(nimalis.cursor()).isEqualTo(new Cursor(COLOMBO, 1));
         assertThat(nimalis.hasMore()).isFalse();
+    }
+
+    @Test
+    void urgentAndRoutineRecordsArePulledWithTheirOwnCursors() {
+        hub.push(new PushRequest(List.of(supply(1), rescue(2), supply(3))));
+
+        PullResponse urgent = hub.pull(PullRequest.first(100).only(Priority.URGENT.kinds()));
+        PullResponse routine = hub.pull(PullRequest.first(100).only(Priority.ROUTINE.kinds()));
+
+        assertThat(urgent.records()).containsExactly(rescue(2));
+        assertThat(urgent.cursor()).isEqualTo(new Cursor(COLOMBO, 2));
+        assertThat(routine.records()).containsExactly(supply(1), supply(3));
+        assertThat(routine.cursor()).isEqualTo(new Cursor(COLOMBO, 3));
+
+        hub.push(new PushRequest(List.of(rescue(4))));
+        assertThat(hub.pull(PullRequest.after(urgent.cursor(), 100).only(Priority.URGENT.kinds())).records())
+                .containsExactly(rescue(4));
+        assertThat(hub.pull(PullRequest.after(routine.cursor(), 100).only(Priority.ROUTINE.kinds())).records())
+                .isEmpty();
     }
 
     @Test

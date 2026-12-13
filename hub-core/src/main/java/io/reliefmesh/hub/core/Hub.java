@@ -41,7 +41,7 @@ public final class Hub {
         long from = request.positionFor(id);
 
         // Ask for one more than the limit: if it exists, the device has more to pull.
-        List<StoredRecord> page = storage.changedAfter(from, request.limit() + 1);
+        List<StoredRecord> page = storage.changedAfter(from, request.limit() + 1, request.kinds());
         boolean hasMore = page.size() > request.limit();
         List<StoredRecord> returned = hasMore ? page.subList(0, request.limit()) : page;
 
