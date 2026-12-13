@@ -36,6 +36,14 @@ public final class Device {
     private final ReentrantLock lock = new ReentrantLock();
     private final ReentrantLock syncLock = new ReentrantLock();
 
+    /** A sync gives up after this many failed calls in a row: the link is down, not just weak. */
+    static final int MAX_FAILURES_IN_A_ROW = 5;
+
+    // Used only while holding syncLock, and kept between syncs.
+    private final BatchSize pushSize = new BatchSize(SyncLimits.MAX_RECORDS_PER_MESSAGE);
+    private final BatchSize pullSize = new BatchSize(SyncLimits.MAX_RECORDS_PER_MESSAGE);
+    private int failuresInARow;
+
     /**
      * Opens a device on {@code store}. Throws if the store holds changes made by another device.
      */
@@ -131,13 +139,14 @@ public final class Device {
     }
 
     /**
-     * Sends the outbox, then pulls what changed on the hub, urgent records first both ways.
-     * A failed sync loses nothing; unsent changes go next time.
+     * Sends the outbox, then pulls what changed on the hub, urgent records first both ways. Failed
+     * calls are retried with smaller batches; a sync that gives up loses nothing.
      */
     public SyncResult sync(SyncTransport transport) {
         Objects.requireNonNull(transport, "transport");
         syncLock.lock();
         try {
+            failuresInARow = 0;
             int pushed = push(transport);
             int pulled = pull(transport);
             return new SyncResult(pushed, pulled);
@@ -149,11 +158,16 @@ public final class Device {
     private int push(SyncTransport transport) {
         int pushed = 0;
         while (true) {
-            List<OutboxEntry> batch = locked(() -> store.outbox(SyncLimits.MAX_RECORDS_PER_MESSAGE));
+            List<OutboxEntry> batch = locked(() -> store.outbox(pushSize.current()));
             if (batch.isEmpty()) {
                 return pushed;
             }
-            PushResponse response = transport.push(new PushRequest(batch.stream().map(OutboxEntry::change).toList()));
+            PushRequest request = new PushRequest(batch.stream().map(OutboxEntry::change).toList());
+            Optional<PushResponse> answer = attempt(pushSize, () -> transport.push(request));
+            if (answer.isEmpty()) {
+                continue;
+            }
+            PushResponse response = answer.get();
             if (response.accepted() != batch.size()) {
                 throw new IllegalStateException(
                         "the hub accepted " + response.accepted() + " of " + batch.size() + " changes");
@@ -171,23 +185,45 @@ public final class Device {
     private int pull(SyncTransport transport) {
         int pulled = 0;
         for (Priority priority : Priority.values()) {
-            PullResponse response;
-            do {
+            boolean more = true;
+            while (more) {
                 Optional<Cursor> cursor = locked(() -> store.cursor(priority));
+                int limit = pullSize.current();
                 PullRequest request = cursor
-                        .map(after -> PullRequest.after(after, SyncLimits.MAX_RECORDS_PER_MESSAGE))
-                        .orElseGet(() -> PullRequest.first(SyncLimits.MAX_RECORDS_PER_MESSAGE))
+                        .map(after -> PullRequest.after(after, limit))
+                        .orElseGet(() -> PullRequest.first(limit))
                         .only(priority.kinds());
-                response = transport.pull(request);
-                PullResponse page = response;
+                Optional<PullResponse> answer = attempt(pullSize, () -> transport.pull(request));
+                if (answer.isEmpty()) {
+                    continue;
+                }
+                PullResponse page = answer.get();
                 locked(() -> {
                     store.applyPulled(priority, page.records(), page.cursor());
                     return null;
                 });
                 pulled += page.records().size();
-            } while (response.hasMore());
+                more = page.hasMore();
+            }
         }
         return pulled;
+    }
+
+    /** Calls the hub. On failure, shrinks the batch and returns empty, until too many in a row. */
+    private <T> Optional<T> attempt(BatchSize size, Supplier<T> call) {
+        try {
+            T answer = call.get();
+            size.succeeded();
+            failuresInARow = 0;
+            return Optional.of(answer);
+        } catch (RuntimeException failure) {
+            size.failed();
+            failuresInARow++;
+            if (failuresInARow >= MAX_FAILURES_IN_A_ROW) {
+                throw failure;
+            }
+            return Optional.empty();
+        }
     }
 
     private <T> T locked(Supplier<T> work) {
