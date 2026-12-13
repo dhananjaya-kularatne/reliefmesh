@@ -6,8 +6,8 @@ import io.reliefmesh.sync.PushRequest;
 import io.reliefmesh.sync.PushResponse;
 
 /**
- * How a device reaches a hub. Calls may fail at any point; the device just retries at its next
- * sync.
+ * How a device reaches a hub. Calls may fail at any point; the device retries with a smaller batch
+ * or at its next sync.
  */
 public interface SyncTransport {
 
