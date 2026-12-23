@@ -50,10 +50,10 @@ Randomized tests use a new seed on every run. A failing case reports its seed, a
 
 ## Running the simulator
 
-The build packages the simulator as a runnable jar. Without `--hub` it runs against the hub logic in memory:
+`./mvnw package` also builds the simulator as a runnable jar. Without `--hub` it runs against the hub logic in memory:
 
 ```sh
-java -jar simulator/target/simulator-0.4.0-SNAPSHOT-exec.jar --phones 1000 --minutes 120 --seed 1
+java -jar simulator/target/simulator-*-exec.jar --phones 1000 --minutes 120 --seed 1
 ```
 
 To run it against the real hub, start PostgreSQL in Docker, then the hub, then the simulator with the hub's address:
@@ -62,9 +62,9 @@ To run it against the real hub, start PostgreSQL in Docker, then the hub, then t
 docker run -d --name reliefmesh-db -p 5432:5432 \
   -e POSTGRES_DB=reliefmesh -e POSTGRES_USER=reliefmesh -e POSTGRES_PASSWORD=reliefmesh postgres:18-alpine
 
-RELIEFMESH_HUB_ID=hub-local SPRING_DATASOURCE_PASSWORD=reliefmesh java -jar hub/target/hub-0.4.0-SNAPSHOT.jar
+RELIEFMESH_HUB_ID=hub-local SPRING_DATASOURCE_PASSWORD=reliefmesh java -jar hub/target/hub-*.jar
 
-java -jar simulator/target/simulator-0.4.0-SNAPSHOT-exec.jar --phones 1000 --minutes 120 --hub localhost:9090
+java -jar simulator/target/simulator-*-exec.jar --phones 1000 --minutes 120 --hub localhost:9090
 ```
 
 The report has two parts. The first is what the phones did, and whether every phone ended with exactly the hub's records; the same seed always gives the same numbers. The second is how the hub coped: how many calls it answered, how many failed, and how long they took.
