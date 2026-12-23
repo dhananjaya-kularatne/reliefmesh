@@ -3,7 +3,6 @@ package io.reliefmesh.simulator;
 import io.reliefmesh.crdt.ReplicaId;
 import io.reliefmesh.hub.core.Hub;
 import io.reliefmesh.hub.core.InMemoryStorage;
-import io.reliefmesh.hub.core.StoredRecord;
 import io.reliefmesh.model.FieldType;
 import io.reliefmesh.model.RecordId;
 import io.reliefmesh.model.RecordKind;
@@ -15,6 +14,7 @@ import io.reliefmesh.sync.PullRequest;
 import io.reliefmesh.sync.PullResponse;
 import io.reliefmesh.sync.PushRequest;
 import io.reliefmesh.sync.PushResponse;
+import io.reliefmesh.sync.SyncLimits;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -22,11 +22,18 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.TreeMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * Phones in one district going offline and online, changing records and syncing with an in-memory
- * hub, on a simulated clock. Single-threaded, so a seed always replays the same run.
+ * Phones in one district going offline and online, changing records and syncing with a hub, on a
+ * simulated clock. Phones sync at the same time, yet a seed always gives the same report.
  */
 public final class Simulation {
 
@@ -37,10 +44,8 @@ public final class Simulation {
         "open", "in progress", "done", "roof", "flooded road", "school hall"};
 
     private final Scenario scenario;
-    private final Random random;
-    private final AtomicLong now = new AtomicLong(START);
-    private final InMemoryStorage storage = new InMemoryStorage();
     private final SyncTransport hub;
+    private final AtomicLong now = new AtomicLong(START);
     private final List<Phone> phones = new ArrayList<>();
 
     private int recordsCreated;
@@ -49,69 +54,100 @@ public final class Simulation {
     private int largestOutbox;
     private long minutesWithSignal;
 
-    private Simulation(Scenario scenario) {
+    private Simulation(Scenario scenario, SyncTransport hub) {
         this.scenario = scenario;
-        this.random = new Random(scenario.seed());
-        Hub district = new Hub(ReplicaId.of("hub-district"), storage);
-        this.hub = new SyncTransport() {
-            @Override
-            public PushResponse push(PushRequest request) {
-                return district.push(request);
-            }
-
-            @Override
-            public PullResponse pull(PullRequest request) {
-                return district.pull(request);
-            }
-        };
+        this.hub = hub;
+        Random seeds = new Random(scenario.seed());
         for (int i = 1; i <= scenario.phones(); i++) {
-            phones.add(new Phone(i));
+            phones.add(new Phone(i, seeds.nextLong()));
         }
     }
 
-    /** Runs {@code scenario}, then lets every phone reconnect and checks they all agree. */
+    /** Runs {@code scenario} against a new in-memory hub. */
     public static Report run(Scenario scenario) {
-        return new Simulation(scenario).run();
+        return run(scenario, new InMemoryHub());
+    }
+
+    /** Runs {@code scenario} against {@code hub}, then checks every phone has the hub's records. */
+    public static Report run(Scenario scenario, SyncTransport hub) {
+        return new Simulation(scenario, hub).run();
     }
 
     private Report run() {
-        for (int minute = 0; minute < scenario.minutes(); minute++) {
-            now.addAndGet(Duration.ofMinutes(1).toMillis());
-            for (Phone phone : phones) {
-                phone.liveOneMinute();
+        try (ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int minute = 0; minute < scenario.minutes(); minute++) {
+                now.addAndGet(Duration.ofMinutes(1).toMillis());
+                syncTogether(threads, phones.stream().filter(Phone::liveOneMinute).toList());
             }
+            // The network comes back: everyone syncs, then again to receive the rest.
+            syncTogether(threads, phones);
+            syncTogether(threads, phones);
         }
-        // The network comes back: everyone sends what they have, then everyone receives the rest.
-        for (Phone phone : phones) {
-            phone.sync();
-        }
-        for (Phone phone : phones) {
-            phone.sync();
-        }
-        List<ReliefRecord> atHub = storage.changedAfter(0, Integer.MAX_VALUE).stream()
-                .map(StoredRecord::record)
-                .sorted(Comparator.comparing(ReliefRecord::id))
-                .toList();
+        List<ReliefRecord> atHub = recordsAtHub();
         boolean converged = phones.stream().allMatch(phone -> phone.device.pendingChanges() == 0
-                && phone.device.records().stream().sorted(Comparator.comparing(ReliefRecord::id)).toList().equals(atHub));
+                && byId(phone.device.records()).equals(atHub));
         double signalShare = (double) minutesWithSignal / ((long) scenario.phones() * scenario.minutes());
         return new Report(scenario.phones(), scenario.minutes(), recordsCreated, changes, syncs, atHub.size(),
                 largestOutbox, signalShare, converged);
     }
 
+    /**
+     * Syncs {@code syncing} at the same time, in one round: no phone receives until all have sent,
+     * so what each phone receives does not depend on thread timing.
+     */
+    private void syncTogether(ExecutorService threads, List<Phone> syncing) {
+        CountDownLatch everyoneSent = new CountDownLatch(syncing.size());
+        List<Future<?>> running = syncing.stream()
+                .<Future<?>>map(phone -> threads.submit(() -> phone.sync(everyoneSent)))
+                .toList();
+        syncs += syncing.size();
+        for (Future<?> phone : running) {
+            try {
+                phone.get();
+            } catch (ExecutionException e) {
+                throw e.getCause() instanceof RuntimeException failure ? failure : new IllegalStateException(e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("interrupted while phones were running", e);
+            }
+        }
+    }
+
+    /** Reads every record from the hub through the same transport the phones use. */
+    private List<ReliefRecord> recordsAtHub() {
+        Map<RecordId, ReliefRecord> records = new TreeMap<>();
+        PullResponse page = hub.pull(PullRequest.first(SyncLimits.MAX_RECORDS_PER_MESSAGE));
+        page.records().forEach(record -> records.put(record.id(), record));
+        while (page.hasMore()) {
+            page = hub.pull(PullRequest.after(page.cursor(), SyncLimits.MAX_RECORDS_PER_MESSAGE));
+            page.records().forEach(record -> records.put(record.id(), record));
+        }
+        return List.copyOf(records.values());
+    }
+
+    private static List<ReliefRecord> byId(List<ReliefRecord> records) {
+        return records.stream().sorted(Comparator.comparing(ReliefRecord::id)).toList();
+    }
+
     /** A real {@link Device} with a clock a few seconds off and a signal that comes and goes. */
     private final class Phone {
 
+        private final Random random;
         private final Device device;
+        private final SyncTransport link = new RoundLink();
         private boolean hasSignal = true;
+        private CountDownLatch everyoneSent;
+        private boolean sent;
 
-        Phone(int number) {
+        Phone(int number, long seed) {
+            random = new Random(seed);
             long skew = random.nextLong(-20_000, 20_001);
             device = new Device(ReplicaId.of("phone-%05d".formatted(number)), new InMemoryLocalStore(),
                     () -> now.get() + skew, new Random(random.nextLong()), MAX_DRIFT);
         }
 
-        void liveOneMinute() {
+        /** Moves the phone one minute on, and returns whether it syncs this minute. */
+        boolean liveOneMinute() {
             hasSignal = hasSignal
                     ? random.nextDouble() >= scenario.loseSignalChance()
                     : random.nextDouble() < scenario.regainSignalChance();
@@ -119,13 +155,12 @@ public final class Simulation {
                 change();
             }
             largestOutbox = Math.max(largestOutbox, device.pendingChanges());
-            if (hasSignal) {
-                minutesWithSignal++;
-                // Sync when there is something to send, and now and then to receive.
-                if (device.pendingChanges() > 0 || random.nextDouble() < 0.2) {
-                    sync();
-                }
+            if (!hasSignal) {
+                return false;
             }
+            minutesWithSignal++;
+            // Sync when there is something to send, and now and then to receive.
+            return device.pendingChanges() > 0 || random.nextDouble() < 0.2;
         }
 
         void change() {
@@ -140,30 +175,92 @@ public final class Simulation {
                 device.create(kind, values);
                 recordsCreated++;
             } else {
-                ReliefRecord record = known.get(random.nextInt(known.size()));
-                RecordId id = record.id();
+                // Records arrive from the hub in any order, so pick by ID.
+                ReliefRecord record = byId(known).get(random.nextInt(known.size()));
                 String field = randomField(record.kind());
                 if (random.nextDouble() < 0.1) {
-                    device.clear(id, field);
+                    device.clear(record.id(), field);
                 } else {
-                    device.set(id, field, randomValue(record.kind().typeOf(field)));
+                    device.set(record.id(), field, randomValue(record.kind().typeOf(field)));
                 }
             }
             changes++;
         }
 
-        void sync() {
-            device.sync(hub);
-            syncs++;
+        void sync(CountDownLatch round) {
+            everyoneSent = round;
+            sent = false;
+            try {
+                device.sync(link);
+            } finally {
+                doneSending();
+            }
+        }
+
+        private void doneSending() {
+            if (!sent) {
+                sent = true;
+                everyoneSent.countDown();
+            }
+        }
+
+        /** The link to the hub: the first pull in a round waits until every phone has sent. */
+        private final class RoundLink implements SyncTransport {
+
+            @Override
+            public PushResponse push(PushRequest request) {
+                return hub.push(request);
+            }
+
+            @Override
+            public PullResponse pull(PullRequest request) {
+                doneSending();
+                try {
+                    everyoneSent.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("interrupted while waiting for the other phones", e);
+                }
+                return hub.pull(request);
+            }
+        }
+
+        private String randomField(RecordKind kind) {
+            List<String> fields = kind.fields().keySet().stream().sorted().toList();
+            return fields.get(random.nextInt(fields.size()));
+        }
+
+        private String randomValue(FieldType type) {
+            return type == FieldType.COUNT
+                    ? Integer.toString(random.nextInt(500))
+                    : WORDS[random.nextInt(WORDS.length)];
         }
     }
 
-    private String randomField(RecordKind kind) {
-        List<String> fields = kind.fields().keySet().stream().sorted().toList();
-        return fields.get(random.nextInt(fields.size()));
-    }
+    /** The hub logic in memory, one call at a time like the real hub. */
+    private static final class InMemoryHub implements SyncTransport {
 
-    private String randomValue(FieldType type) {
-        return type == FieldType.COUNT ? Integer.toString(random.nextInt(500)) : WORDS[random.nextInt(WORDS.length)];
+        private final Hub hub = new Hub(ReplicaId.of("hub-district"), new InMemoryStorage());
+        private final ReentrantLock lock = new ReentrantLock();
+
+        @Override
+        public PushResponse push(PushRequest request) {
+            lock.lock();
+            try {
+                return hub.push(request);
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        @Override
+        public PullResponse pull(PullRequest request) {
+            lock.lock();
+            try {
+                return hub.pull(request);
+            } finally {
+                lock.unlock();
+            }
+        }
     }
 }
