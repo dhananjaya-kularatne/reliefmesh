@@ -1,7 +1,6 @@
 package io.reliefmesh.simulator;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.reliefmesh.crdt.Randomized;
 import io.reliefmesh.crdt.ReplicaId;
@@ -20,7 +19,7 @@ class SimulationTest {
 
     @Test
     void aDistrictOfPhonesEndsWithTheHubsRecords() {
-        Report report = Simulation.run(Scenario.district(50, 120, 42));
+        Outcome report = Simulation.run(Scenario.district(50, 120, 42)).outcome();
 
         assertThat(report.converged()).isTrue();
         assertThat(report.recordsCreated()).isPositive();
@@ -34,7 +33,7 @@ class SimulationTest {
     void theSameSeedReplaysTheSameRun() {
         Scenario scenario = Scenario.district(20, 60, 7);
 
-        assertThat(Simulation.run(scenario)).isEqualTo(Simulation.run(scenario));
+        assertThat(Simulation.run(scenario).outcome()).isEqualTo(Simulation.run(scenario).outcome());
     }
 
     @Test
@@ -43,7 +42,7 @@ class SimulationTest {
             Scenario scenario = new Scenario(random.nextInt(1, 8), random.nextInt(1, 40),
                     random.nextDouble(), random.nextDouble(), random.nextDouble(), random.nextLong());
 
-            Report report = Simulation.run(scenario);
+            Outcome report = Simulation.run(scenario).outcome();
 
             assertThat(report.converged()).as("%s", scenario).isTrue();
             assertThat(report.recordsAtHub()).isEqualTo(report.recordsCreated());
@@ -52,7 +51,7 @@ class SimulationTest {
 
     @Test
     void phonesThatNeverHaveSignalCatchUpWhenTheNetworkReturns() {
-        Report report = Simulation.run(new Scenario(10, 60, 1, 0, 0.2, 3));
+        Outcome report = Simulation.run(new Scenario(10, 60, 1, 0, 0.2, 3)).outcome();
 
         assertThat(report.signalShare()).isZero();
         assertThat(report.converged()).isTrue();
@@ -61,7 +60,7 @@ class SimulationTest {
 
     @Test
     @Timeout(30)
-    void phonesThatLoseTheHubMidRoundDoNotLeaveTheOthersWaiting() {
+    void aHubThatGoesDownMidRoundIsReportedWithoutLeavingPhonesWaiting() {
         AtomicInteger pushes = new AtomicInteger();
         SyncTransport failing = new SyncTransport() {
             @Override
@@ -79,7 +78,10 @@ class SimulationTest {
             }
         };
 
-        assertThatThrownBy(() -> Simulation.run(new Scenario(20, 5, 0, 0, 1, 5), failing))
-                .hasMessage("no route to the hub");
+        Report report = Simulation.run(new Scenario(20, 5, 0, 0, 1, 5), failing);
+
+        assertThat(report.outcome().converged()).isFalse();
+        assertThat(report.load().failedSyncs()).isPositive();
+        assertThat(report.load().failedCalls()).isPositive().isLessThan(report.load().calls());
     }
 }

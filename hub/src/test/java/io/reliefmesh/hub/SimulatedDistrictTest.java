@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.reliefmesh.sdk.GrpcSyncTransport;
+import io.reliefmesh.simulator.Outcome;
 import io.reliefmesh.simulator.Report;
 import io.reliefmesh.simulator.Scenario;
 import io.reliefmesh.simulator.Simulation;
@@ -47,9 +48,11 @@ class SimulatedDistrictTest {
 
         Report report = Simulation.run(scenario, hub);
 
-        assertThat(report.converged()).isTrue();
-        assertThat(report.recordsAtHub()).isEqualTo(report.recordsCreated()).isPositive();
+        Outcome outcome = report.outcome();
+        assertThat(outcome.converged()).isTrue();
+        assertThat(outcome.recordsAtHub()).isEqualTo(outcome.recordsCreated()).isPositive();
+        assertThat(report.load().failedSyncs()).isZero();
         // The real service ends exactly where the hub logic alone does.
-        assertThat(report).isEqualTo(Simulation.run(scenario));
+        assertThat(outcome).isEqualTo(Simulation.run(scenario).outcome());
     }
 }

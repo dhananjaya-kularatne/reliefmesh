@@ -23,13 +23,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 /**
  * Phones in one district going offline and online, changing records and syncing with a hub, on a
@@ -54,6 +57,10 @@ public final class Simulation {
     private int largestOutbox;
     private long minutesWithSignal;
 
+    private final ConcurrentLinkedQueue<Long> callNanos = new ConcurrentLinkedQueue<>();
+    private final AtomicInteger failedCalls = new AtomicInteger();
+    private final AtomicInteger failedSyncs = new AtomicInteger();
+
     private Simulation(Scenario scenario, SyncTransport hub) {
         this.scenario = scenario;
         this.hub = hub;
@@ -74,6 +81,7 @@ public final class Simulation {
     }
 
     private Report run() {
+        long started = System.nanoTime();
         try (ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int minute = 0; minute < scenario.minutes(); minute++) {
                 now.addAndGet(Duration.ofMinutes(1).toMillis());
@@ -83,12 +91,15 @@ public final class Simulation {
             syncTogether(threads, phones);
             syncTogether(threads, phones);
         }
+        Duration elapsed = Duration.ofNanos(System.nanoTime() - started);
         List<ReliefRecord> atHub = recordsAtHub();
         boolean converged = phones.stream().allMatch(phone -> phone.device.pendingChanges() == 0
                 && byId(phone.device.records()).equals(atHub));
         double signalShare = (double) minutesWithSignal / ((long) scenario.phones() * scenario.minutes());
-        return new Report(scenario.phones(), scenario.minutes(), recordsCreated, changes, syncs, atHub.size(),
-                largestOutbox, signalShare, converged);
+        Outcome outcome = new Outcome(scenario.phones(), scenario.minutes(), recordsCreated, changes, syncs,
+                atHub.size(), largestOutbox, signalShare, converged);
+        long[] calls = callNanos.stream().mapToLong(Long::longValue).toArray();
+        return new Report(outcome, Load.measure(elapsed, calls, failedCalls.get(), failedSyncs.get()));
     }
 
     /**
@@ -192,6 +203,9 @@ public final class Simulation {
             sent = false;
             try {
                 device.sync(link);
+            } catch (RuntimeException e) {
+                // The changes stay in the outbox for the next sync, as on a real phone.
+                failedSyncs.incrementAndGet();
             } finally {
                 doneSending();
             }
@@ -209,7 +223,7 @@ public final class Simulation {
 
             @Override
             public PushResponse push(PushRequest request) {
-                return hub.push(request);
+                return timed(() -> hub.push(request));
             }
 
             @Override
@@ -221,7 +235,19 @@ public final class Simulation {
                     Thread.currentThread().interrupt();
                     throw new IllegalStateException("interrupted while waiting for the other phones", e);
                 }
-                return hub.pull(request);
+                return timed(() -> hub.pull(request));
+            }
+
+            private <T> T timed(Supplier<T> call) {
+                long started = System.nanoTime();
+                try {
+                    return call.get();
+                } catch (RuntimeException e) {
+                    failedCalls.incrementAndGet();
+                    throw e;
+                } finally {
+                    callNanos.add(System.nanoTime() - started);
+                }
             }
         }
 
