@@ -1,9 +1,20 @@
 package io.reliefmesh.simulator;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.reliefmesh.crdt.Randomized;
+import io.reliefmesh.crdt.ReplicaId;
+import io.reliefmesh.sdk.SyncTransport;
+import io.reliefmesh.sync.Cursor;
+import io.reliefmesh.sync.PullRequest;
+import io.reliefmesh.sync.PullResponse;
+import io.reliefmesh.sync.PushRequest;
+import io.reliefmesh.sync.PushResponse;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 class SimulationTest {
 
@@ -46,5 +57,29 @@ class SimulationTest {
         assertThat(report.signalShare()).isZero();
         assertThat(report.converged()).isTrue();
         assertThat(report.recordsAtHub()).isEqualTo(report.recordsCreated());
+    }
+
+    @Test
+    @Timeout(30)
+    void phonesThatLoseTheHubMidRoundDoNotLeaveTheOthersWaiting() {
+        AtomicInteger pushes = new AtomicInteger();
+        SyncTransport failing = new SyncTransport() {
+            @Override
+            public PushResponse push(PushRequest request) {
+                // Half the phones get through, then the hub goes down.
+                if (pushes.incrementAndGet() > 10) {
+                    throw new IllegalStateException("no route to the hub");
+                }
+                return new PushResponse(request.changes().size());
+            }
+
+            @Override
+            public PullResponse pull(PullRequest request) {
+                return new PullResponse(List.of(), new Cursor(ReplicaId.of("hub"), 0), false);
+            }
+        };
+
+        assertThatThrownBy(() -> Simulation.run(new Scenario(20, 5, 0, 0, 1, 5), failing))
+                .hasMessage("no route to the hub");
     }
 }
