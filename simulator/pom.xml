@@ -23,10 +23,38 @@
       <groupId>io.reliefmesh</groupId>
       <artifactId>hub-core</artifactId>
     </dependency>
+    <!-- The network library gRPC uses to reach a running hub. -->
+    <dependency>
+      <groupId>io.grpc</groupId>
+      <artifactId>grpc-netty</artifactId>
+      <scope>runtime</scope>
+    </dependency>
     <dependency>
       <groupId>io.reliefmesh</groupId>
       <artifactId>crdt</artifactId>
       <type>test-jar</type>
     </dependency>
   </dependencies>
+
+  <build>
+    <plugins>
+      <!-- Also packages the simulator as one runnable jar, simulator-<version>-exec.jar. The plain
+           jar stays as it is, for the hub's tests. -->
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+        <configuration>
+          <mainClass>io.reliefmesh.simulator.Main</mainClass>
+          <classifier>exec</classifier>
+        </configuration>
+        <executions>
+          <execution>
+            <goals>
+              <goal>repackage</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
 </project>
