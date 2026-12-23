@@ -93,6 +93,12 @@
       <artifactId>sdk</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- Simulated districts of phones, run against this service. -->
+    <dependency>
+      <groupId>io.reliefmesh</groupId>
+      <artifactId>simulator</artifactId>
+      <scope>test</scope>
+    </dependency>
     <!-- Starts a real PostgreSQL in Docker for the tests, so they test the database that runs in
          production. -->
     <dependency>
