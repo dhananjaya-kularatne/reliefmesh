@@ -48,6 +48,41 @@ On Windows Command Prompt or PowerShell, use `mvnw.cmd verify`.
 
 Randomized tests use a new seed on every run. A failing case reports its seed, and running the build with `-Dreliefmesh.seed=<seed>` replays exactly that case.
 
+## Running the simulator
+
+The build packages the simulator as a runnable jar. Without `--hub` it runs against the hub logic in memory:
+
+```sh
+java -jar simulator/target/simulator-0.4.0-SNAPSHOT-exec.jar --phones 1000 --minutes 120 --seed 1
+```
+
+To run it against the real hub, start PostgreSQL in Docker, then the hub, then the simulator with the hub's address:
+
+```sh
+docker run -d --name reliefmesh-db -p 5432:5432 \
+  -e POSTGRES_DB=reliefmesh -e POSTGRES_USER=reliefmesh -e POSTGRES_PASSWORD=reliefmesh postgres:18-alpine
+
+RELIEFMESH_HUB_ID=hub-local SPRING_DATASOURCE_PASSWORD=reliefmesh java -jar hub/target/hub-0.4.0-SNAPSHOT.jar
+
+java -jar simulator/target/simulator-0.4.0-SNAPSHOT-exec.jar --phones 1000 --minutes 120 --hub localhost:9090
+```
+
+The report has two parts. The first is what the phones did, and whether every phone ended with exactly the hub's records; the same seed always gives the same numbers. The second is how the hub coped: how many calls it answered, how many failed, and how long they took.
+
+```
+1,000 phones, 120 simulated minutes, against the hub at localhost:9090
+  Records created      2,109
+  Changes made         6,168
+  Syncs                13,815 (0 failed)
+  Records at the hub   2,109
+  Largest outbox       10
+  Time with signal     36%
+  Every phone matches the hub: yes
+
+Hub calls  31,908 in 218.1 s, 146 a second (0 failed)
+Call time  median 384.2 ms, 95% under 5923.8 ms, slowest 15850.0 ms
+```
+
 ## Status
 
 Early development. Working so far:
@@ -58,4 +93,6 @@ Early development. Working so far:
 - **Client SDK.** Keeps records in SQLite on the device, so volunteers can create and change them with no connection. Changes wait in an outbox and are sent the next time the device reaches a hub; a dropped connection loses nothing.
 - **Sync on poor connections.** Rescue requests and missing persons travel before other records in both directions, so a short signal is spent on them first. Messages are compressed with gzip, about five times smaller for typical records. On a weak link the device retries with smaller batches instead of failing, and an interrupted sync resumes where it stopped.
 
-An end-to-end test runs two phones, each with its own SQLite file, syncing through the hub service and PostgreSQL. Next is a simulator that runs thousands of volunteer devices going offline and online against a hub.
+- **Simulator.** A district of phones that lose and regain signal, create and edit records, and sync at the same time with a hub, on a simulated clock. Each run checks that every phone ends with exactly the hub's records, and measures how long the hub takes to answer.
+
+An end-to-end test runs two phones, each with its own SQLite file, syncing through the hub service and PostgreSQL, and another runs a district of 200 phones against it. Next is syncing hubs with each other when the links between districts come back.
