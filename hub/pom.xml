@@ -7,7 +7,7 @@
   <parent>
     <groupId>io.reliefmesh</groupId>
     <artifactId>reliefmesh-parent</artifactId>
-    <version>0.3.0</version>
+    <version>0.4.0</version>
   </parent>
 
   <artifactId>hub</artifactId>
@@ -91,6 +91,12 @@
     <dependency>
       <groupId>io.reliefmesh</groupId>
       <artifactId>sdk</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- Simulated districts of phones, run against this service. -->
+    <dependency>
+      <groupId>io.reliefmesh</groupId>
+      <artifactId>simulator</artifactId>
       <scope>test</scope>
     </dependency>
     <!-- Starts a real PostgreSQL in Docker for the tests, so they test the database that runs in
