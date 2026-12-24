@@ -15,6 +15,11 @@ import io.reliefmesh.sync.PullRequest;
 import io.reliefmesh.sync.PullResponse;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
@@ -128,6 +133,39 @@ class PeerSyncTest {
         assertThat(received).isEqualTo(2_500);
         assertThat(pages).hasValue(3);
         assertThat(gampaha.records()).hasSize(2_500);
+    }
+
+    @Test
+    void storageWorkCanRunOnTheHubsOwnThread() throws InterruptedException {
+        colombo.storage.merge(List.of(rescue(1), supply(2)));
+        ExecutorService hubThread = Executors.newSingleThreadExecutor();
+        Set<String> storageThreads = ConcurrentHashMap.newKeySet();
+        Set<String> networkThreads = ConcurrentHashMap.newKeySet();
+        Executor recording = work -> hubThread.execute(() -> {
+            storageThreads.add(Thread.currentThread().getName());
+            work.run();
+        });
+
+        int received = gampaha.sync.catchUp(colombo.id, request -> {
+            networkThreads.add(Thread.currentThread().getName());
+            return colombo.hub.pull(new PullRequest(request.after(), 1, request.kinds()));
+        }, recording);
+
+        hubThread.shutdown();
+        assertThat(received).isEqualTo(2);
+        assertThat(gampaha.records()).hasSize(2);
+        assertThat(storageThreads).hasSize(1).doesNotContainAnyElementsOf(networkThreads);
+    }
+
+    @Test
+    void aFailureOnTheHubsThreadReachesTheCaller() {
+        kandy.storage.merge(List.of(rescue(1)));
+        ExecutorService hubThread = Executors.newSingleThreadExecutor();
+
+        assertThatIllegalStateException()
+                .isThrownBy(() -> gampaha.sync.catchUp(colombo.id, kandy.hub::pull, hubThread))
+                .withMessage("asked hub-colombo but hub-kandy answered");
+        hubThread.shutdown();
     }
 
     @Test

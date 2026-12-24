@@ -18,17 +18,17 @@ public abstract class PeerCursorsContract {
     protected abstract PeerCursors newCursors();
 
     @BeforeEach
-    void setUp() {
+    public void createCursors() {
         cursors = newCursors();
     }
 
     @Test
-    void aPeerNeverPulledFromHasNoCursor() {
+    public void aPeerNeverPulledFromHasNoCursor() {
         assertThat(cursors.get(GAMPAHA)).isEmpty();
     }
 
     @Test
-    void keepsTheLatestCursorForEachPeer() {
+    public void keepsTheLatestCursorForEachPeer() {
         cursors.put(new Cursor(GAMPAHA, 10));
         cursors.put(new Cursor(KANDY, 3));
         cursors.put(new Cursor(GAMPAHA, 25));

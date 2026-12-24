@@ -27,7 +27,12 @@ class SchemaTest {
                 .query(String.class)
                 .list();
 
-        assertThat(applied).containsExactly("1", "2");
+        assertThat(applied).containsExactly("1", "2", "3");
+    }
+
+    @Test
+    void createsThePeerCursorTable() {
+        assertThat(columns("peer_cursors")).containsExactly("peer", "position");
     }
 
     @Test
