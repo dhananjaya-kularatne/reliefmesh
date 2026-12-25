@@ -1,6 +1,7 @@
 package io.reliefmesh.hub.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 import io.reliefmesh.crdt.Randomized;
 import io.reliefmesh.crdt.ReplicaId;
@@ -9,6 +10,7 @@ import io.reliefmesh.model.FieldType;
 import io.reliefmesh.model.RecordId;
 import io.reliefmesh.model.RecordKind;
 import io.reliefmesh.model.ReliefRecord;
+import io.reliefmesh.sync.HubKnowledge;
 import io.reliefmesh.sync.PullRequest;
 import io.reliefmesh.sync.PullResponse;
 import java.time.Duration;
@@ -16,14 +18,18 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 class PeerSyncConvergenceTest {
 
     /**
      * Four hubs in a line take in changes while a quarter of pages between neighbours are lost.
-     * Once every link is back, every hub must hold every change.
+     * A hub may never think a record is held everywhere before it is, and once every link is back,
+     * every hub must hold every change and know it.
      */
     @Test
     void hubsInALineConvergeDespiteLostPages() {
@@ -38,17 +44,19 @@ class PeerSyncConvergenceTest {
             for (int i = 0; i < steps; i++) {
                 int at = random.nextInt(line.size());
                 District district = line.get(at);
-                if (random.nextBoolean()) {
-                    district.change(random, everyChange);
-                } else {
-                    District neighbour = line.get(at == 0 ? 1 : at == line.size() - 1 ? at - 1
-                            : at + (random.nextBoolean() ? 1 : -1));
-                    district.pullOnePage(neighbour, random);
+                District neighbour = line.get(at == 0 ? 1 : at == line.size() - 1 ? at - 1
+                        : at + (random.nextBoolean() ? 1 : -1));
+                switch (random.nextInt(4)) {
+                    case 0 -> district.change(random, everyChange);
+                    case 1 -> district.pullOnePage(neighbour, random);
+                    case 2 -> district.catchUpOverALinkThatDrops(neighbour);
+                    default -> district.catchUp(neighbour);
                 }
+                assertNothingHeldEverywhereTooSoon(line);
             }
 
-            // Each round carries changes at least one hub further along the line.
-            for (int round = 0; round < line.size(); round++) {
+            // Records move one hub a round, and what each hub holds follows a round behind.
+            for (int round = 0; round < 2 * line.size(); round++) {
                 for (int i = 0; i < line.size(); i++) {
                     if (i > 0) {
                         line.get(i).catchUp(line.get(i - 1));
@@ -59,10 +67,30 @@ class PeerSyncConvergenceTest {
                 }
             }
 
+            Set<ReplicaId> region = line.stream().map(district -> district.id).collect(Collectors.toSet());
             for (District district : line) {
                 assertThat(district.records()).as(district.id.toString()).isEqualTo(everyChange);
+                assertThat(district.sync.heldEverywhere(region)).isEqualTo(district.storage.lastPosition());
             }
         });
+    }
+
+    /** Each record a hub thinks is held everywhere is held by every other hub, as is or newer. */
+    private static void assertNothingHeldEverywhereTooSoon(List<District> line) {
+        Set<ReplicaId> region = line.stream().map(district -> district.id).collect(Collectors.toSet());
+        for (District district : line) {
+            long held = district.sync.heldEverywhere(region);
+            for (StoredRecord stored : district.storage.changedAfter(0, Integer.MAX_VALUE)) {
+                if (stored.position() > held) {
+                    continue;
+                }
+                for (District other : line) {
+                    ReliefRecord there = other.storage.get(stored.record().id()).orElse(null);
+                    assertThat(there).as("%s at %s", stored.record().id(), other.id).isNotNull();
+                    assertThat(there.merge(stored.record())).isEqualTo(there);
+                }
+            }
+        }
     }
 
     private static final class District {
@@ -113,8 +141,24 @@ class PeerSyncConvergenceTest {
             }
         }
 
+        /** The neighbour answers what it knows, then the link drops before any page arrives. */
+        void catchUpOverALinkThatDrops(District neighbour) {
+            PeerLink drops = new PeerLink() {
+                @Override
+                public PullResponse pull(PullRequest request) {
+                    throw new IllegalStateException("link lost");
+                }
+
+                @Override
+                public Optional<HubKnowledge> knowledge() {
+                    return Optional.of(neighbour.sync.knowledge());
+                }
+            };
+            assertThatIllegalStateException().isThrownBy(() -> sync.catchUp(neighbour.id, drops));
+        }
+
         void catchUp(District neighbour) {
-            sync.catchUp(neighbour.id, neighbour.hub::pull);
+            sync.catchUp(neighbour.id, PeerLink.to(neighbour.hub, neighbour.sync));
         }
 
         Map<RecordId, ReliefRecord> records() {
