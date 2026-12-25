@@ -84,4 +84,46 @@ class SimulationTest {
         assertThat(report.load().failedSyncs()).isPositive();
         assertThat(report.load().failedCalls()).isPositive().isLessThan(report.load().calls());
     }
+
+    @Test
+    void districtsWhoseHubsLoseTheirLinksEndWithTheSameRecords() {
+        Outcome outcome = Simulation.run(Region.line(3, Scenario.district(30, 120, 5))).outcome();
+
+        assertThat(outcome.converged()).isTrue();
+        assertThat(outcome.districts()).isEqualTo(3);
+        assertThat(outcome.phones()).isEqualTo(90);
+        assertThat(outcome.recordsAtHub()).isEqualTo(outcome.recordsCreated()).isPositive();
+        assertThat(outcome.linkShare()).isBetween(0.1, 0.9);
+    }
+
+    @Test
+    void districtsCutOffUntilTheEndCatchUpWhenTheLinksReturn() {
+        // Every link goes down after the first minute and stays down until the end.
+        Outcome outcome = Simulation.run(new Region(4, Scenario.district(10, 60, 2), 1, 0)).outcome();
+
+        assertThat(outcome.converged()).isTrue();
+        assertThat(outcome.recordsAtHub()).isEqualTo(outcome.recordsCreated());
+        assertThat(outcome.linkShare()).isEqualTo(1.0 / 60);
+    }
+
+    @Test
+    void theSameSeedReplaysTheSameRegion() {
+        Region region = Region.line(3, Scenario.district(15, 60, 8));
+
+        assertThat(Simulation.run(region).outcome()).isEqualTo(Simulation.run(region).outcome());
+    }
+
+    @Test
+    void anyRegionConverges() {
+        Randomized.check(50, random -> {
+            Scenario district = new Scenario(random.nextInt(1, 6), random.nextInt(1, 30),
+                    random.nextDouble(), random.nextDouble(), random.nextDouble(), random.nextLong());
+            Region region = new Region(random.nextInt(1, 5), district, random.nextDouble(), random.nextDouble());
+
+            Outcome outcome = Simulation.run(region).outcome();
+
+            assertThat(outcome.converged()).as("%s", region).isTrue();
+            assertThat(outcome.recordsAtHub()).isEqualTo(outcome.recordsCreated());
+        });
+    }
 }
