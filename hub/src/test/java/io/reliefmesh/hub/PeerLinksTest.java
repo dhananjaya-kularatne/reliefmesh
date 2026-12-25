@@ -9,15 +9,19 @@ import io.grpc.ServerBuilder;
 import io.reliefmesh.crdt.ReplicaId;
 import io.reliefmesh.hub.HubProperties.Peer;
 import io.reliefmesh.hub.core.Hub;
+import io.reliefmesh.hub.core.InMemoryPeerCursors;
 import io.reliefmesh.hub.core.InMemoryStorage;
 import io.reliefmesh.hub.core.PeerCursors;
 import io.reliefmesh.hub.core.PeerSync;
 import io.reliefmesh.hub.core.Storage;
+import io.reliefmesh.hub.core.TestRecords;
 import io.reliefmesh.sync.Cursor;
+import io.reliefmesh.sync.HubKnowledge;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,6 +51,7 @@ class PeerLinksTest {
     private HubThread hubThread;
 
     private final InMemoryStorage gampahaStorage = new InMemoryStorage();
+    private final PeerSync gampahaPeers = new PeerSync(GAMPAHA, gampahaStorage, new InMemoryPeerCursors());
     private Server gampaha;
     private PeerLinks links;
 
@@ -54,7 +59,7 @@ class PeerLinksTest {
     void startTheNeighbour() throws IOException {
         jdbc.sql("TRUNCATE record_fields, records, peer_cursors").update();
         gampaha = ServerBuilder.forPort(0)
-                .addService(new SyncGrpcService(new Hub(GAMPAHA, gampahaStorage)))
+                .addService(new SyncGrpcService(new Hub(GAMPAHA, gampahaStorage), gampahaPeers))
                 .build()
                 .start();
     }
@@ -86,6 +91,22 @@ class PeerLinksTest {
         assertThat(storage.get(rescue(1).id())).contains(rescue(1));
         assertThat(cursors.get(GAMPAHA)).contains(new Cursor(GAMPAHA, 2));
         assertThat(links.syncWithPeers()).isZero();
+    }
+
+    @Test
+    void afterCatchingUpThisHubKnowsWhatTheNeighbourHeld() {
+        gampahaStorage.merge(List.of(rescue(1), supply(2)));
+        PeerLinks links = linksTo(Duration.ofMinutes(1), gampahaPeer());
+
+        links.syncWithPeers();
+
+        ReplicaId self = ReplicaId.of(HubIntegrationTest.HUB_ID);
+        HubKnowledge knowledge = sync.knowledge();
+        assertThat(knowledge.position(self, GAMPAHA)).isEqualTo(2);
+        assertThat(knowledge.position(GAMPAHA, GAMPAHA)).isEqualTo(2);
+        // Gampaha has not pulled from this hub, so this hub's records are not held everywhere.
+        storage.merge(List.of(TestRecords.rescue(3)));
+        assertThat(sync.heldEverywhere(Set.of(self, GAMPAHA))).isZero();
     }
 
     @Test

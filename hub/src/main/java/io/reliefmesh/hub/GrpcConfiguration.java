@@ -3,6 +3,7 @@ package io.reliefmesh.hub;
 import io.grpc.ServerBuilder;
 import io.grpc.Status;
 import io.reliefmesh.hub.core.Hub;
+import io.reliefmesh.hub.core.PeerSync;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.grpc.server.GlobalServerInterceptor;
@@ -14,8 +15,8 @@ import org.springframework.grpc.server.exception.GrpcExceptionHandler;
 class GrpcConfiguration {
 
     @Bean
-    SyncGrpcService syncGrpcService(Hub hub) {
-        return new SyncGrpcService(hub);
+    SyncGrpcService syncGrpcService(Hub hub, PeerSync peers) {
+        return new SyncGrpcService(hub, peers);
     }
 
     @Bean
