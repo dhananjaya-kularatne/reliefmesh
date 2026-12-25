@@ -14,6 +14,9 @@ service SyncService {
 
   // Returns records changed after the device's cursor. Only reads, so safe to retry.
   rpc Pull(PullRequest) returns (PullResponse);
+
+  // Between hubs: what this hub knows about how far each hub holds each hub's records.
+  rpc Knowledge(KnowledgeRequest) returns (KnowledgeResponse);
 }
 
 // When a field was written: hybrid logical clock time plus the replica that wrote it.
@@ -74,4 +77,19 @@ message PullResponse {
   repeated Record records = 1;
   Cursor cursor = 2;
   bool has_more = 3;
+}
+
+message KnowledgeRequest {
+}
+
+// How far one hub holds each hub's records: every position is a hub and a position in its sequence.
+message HubHolds {
+  string hub = 1;
+  repeated Cursor positions = 2;
+}
+
+message KnowledgeResponse {
+  // The hub that answered.
+  string hub = 1;
+  repeated HubHolds holds = 2;
 }

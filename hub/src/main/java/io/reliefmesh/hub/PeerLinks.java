@@ -6,12 +6,17 @@ import io.grpc.StatusRuntimeException;
 import io.reliefmesh.crdt.ReplicaId;
 import io.reliefmesh.hub.core.PeerLink;
 import io.reliefmesh.hub.core.PeerSync;
+import io.reliefmesh.sync.HubKnowledge;
+import io.reliefmesh.sync.PullRequest;
+import io.reliefmesh.sync.PullResponse;
 import io.reliefmesh.sync.grpc.SyncProtos;
+import io.reliefmesh.sync.grpc.v1.KnowledgeRequest;
 import io.reliefmesh.sync.grpc.v1.SyncServiceGrpc;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -45,11 +50,24 @@ final class PeerLinks implements SmartLifecycle {
             ManagedChannel channel = ManagedChannelBuilder.forTarget(peer.address()).usePlaintext().build();
             SyncServiceGrpc.SyncServiceBlockingStub stub = SyncServiceGrpc.newBlockingStub(channel)
                     .withCompression("gzip");
-            PeerLink link = request -> SyncProtos.fromProto(stub
-                    .withDeadlineAfter(CALL_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
-                    .pull(SyncProtos.toProto(request)));
+            PeerLink link = new PeerLink() {
+                @Override
+                public PullResponse pull(PullRequest request) {
+                    return SyncProtos.fromProto(withDeadline(stub).pull(SyncProtos.toProto(request)));
+                }
+
+                @Override
+                public Optional<HubKnowledge> knowledge() {
+                    return Optional.of(SyncProtos.fromProto(
+                            withDeadline(stub).knowledge(KnowledgeRequest.getDefaultInstance())));
+                }
+            };
             neighbours.add(new Neighbour(ReplicaId.of(peer.id()), channel, link));
         }
+    }
+
+    private static SyncServiceGrpc.SyncServiceBlockingStub withDeadline(SyncServiceGrpc.SyncServiceBlockingStub stub) {
+        return stub.withDeadlineAfter(CALL_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     /** Catches up with every neighbour once, and returns how many records arrived. */

@@ -8,14 +8,17 @@ import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
+import io.reliefmesh.crdt.ReplicaId;
 import io.reliefmesh.hub.core.TestRecords;
 import io.reliefmesh.model.RecordKind;
 import io.reliefmesh.model.ReliefRecord;
 import io.reliefmesh.sync.Cursor;
+import io.reliefmesh.sync.HubKnowledge;
 import io.reliefmesh.sync.PullRequest;
 import io.reliefmesh.sync.PullResponse;
 import io.reliefmesh.sync.PushRequest;
 import io.reliefmesh.sync.grpc.SyncProtos;
+import io.reliefmesh.sync.grpc.v1.KnowledgeRequest;
 import io.reliefmesh.sync.grpc.v1.SyncServiceGrpc;
 import io.reliefmesh.sync.grpc.v1.SyncServiceGrpc.SyncServiceBlockingStub;
 import java.util.ArrayList;
@@ -165,5 +168,17 @@ class SyncGrpcServiceTest {
 
         assertThat(received).hasSize(devices * pushesEach);
         assertThat(response.cursor().position()).isEqualTo(devices * pushesEach);
+    }
+
+    @Test
+    void tellsANeighbourHubWhatItHolds() {
+        SyncServiceBlockingStub neighbour = device();
+        push(neighbour, TestRecords.rescue(1), TestRecords.supply(2));
+
+        HubKnowledge knowledge = SyncProtos.fromProto(neighbour.knowledge(KnowledgeRequest.getDefaultInstance()));
+
+        ReplicaId self = ReplicaId.of(HubIntegrationTest.HUB_ID);
+        assertThat(knowledge.hub()).isEqualTo(self);
+        assertThat(knowledge.position(self, self)).isEqualTo(2);
     }
 }
