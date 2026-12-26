@@ -205,4 +205,30 @@ abstract class LocalStoreContract {
         assertThat(store.get(id(2))).isEmpty();
         assertThat(store.cursor(Priority.URGENT)).isEmpty();
     }
+
+    @Test
+    void notesWhenTheLastFinishedPullBegan() {
+        assertThat(store.lastPulled()).isEmpty();
+
+        store.pulled(9_000);
+        store.pulled(12_000);
+
+        assertThat(store.lastPulled()).contains(12_000L);
+    }
+
+    @Test
+    void aResetDropsWhatWasPulledButKeepsChangesNotYetSent() {
+        store.applyPulled(Priority.URGENT, List.of(rescue(1), rescue(2)), new Cursor(COLOMBO, 2));
+        store.applyPulled(Priority.ROUTINE, List.of(supply(3)), new Cursor(COLOMBO, 3));
+        ReliefRecord change = rescue(1).setDelta("situation", "roof", at(2_000, KAMAL));
+        store.applyLocal(change);
+
+        store.reset(15_000);
+
+        assertThat(store.records()).containsExactly(change);
+        assertThat(store.cursor(Priority.URGENT)).isEmpty();
+        assertThat(store.cursor(Priority.ROUTINE)).isEmpty();
+        assertThat(store.outbox(10)).extracting(OutboxEntry::change).containsExactly(change);
+        assertThat(store.lastPulled()).contains(15_000L);
+    }
 }

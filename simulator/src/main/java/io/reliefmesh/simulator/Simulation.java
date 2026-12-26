@@ -2,7 +2,9 @@ package io.reliefmesh.simulator;
 
 import io.reliefmesh.crdt.ReplicaId;
 import io.reliefmesh.hub.core.Hub;
+import io.reliefmesh.hub.core.InMemoryPeerCursors;
 import io.reliefmesh.hub.core.InMemoryStorage;
+import io.reliefmesh.hub.core.PeerSync;
 import io.reliefmesh.model.FieldType;
 import io.reliefmesh.model.RecordId;
 import io.reliefmesh.model.RecordKind;
@@ -17,6 +19,7 @@ import io.reliefmesh.sync.PushResponse;
 import io.reliefmesh.sync.SyncLimits;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -35,8 +38,8 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 /**
- * Phones in one district going offline and online, changing records and syncing with a hub, on a
- * simulated clock. Phones sync at the same time, yet a seed always gives the same report.
+ * Districts of phones going offline and online, changing records and syncing with their hub, on a
+ * simulated clock. Phones sync at the same time, yet a seed always gives the same outcome.
  */
 public final class Simulation {
 
@@ -46,38 +49,62 @@ public final class Simulation {
         "Kaduwela", "Kelaniya", "Biyagama", "Kolonnawa", "water", "rice", "blankets", "medicine",
         "open", "in progress", "done", "roof", "flooded road", "school hall"};
 
+    private final Region region;
     private final Scenario scenario;
-    private final SyncTransport hub;
     private final AtomicLong now = new AtomicLong(START);
+    private final List<District> districts = new ArrayList<>();
     private final List<Phone> phones = new ArrayList<>();
+    // linkUp[i] is the link between district i and district i + 1.
+    private final boolean[] linkUp;
+    private final Random links;
 
     private int recordsCreated;
     private int changes;
     private int syncs;
     private int largestOutbox;
     private long minutesWithSignal;
+    private long minutesWithLink;
 
     private final ConcurrentLinkedQueue<Long> callNanos = new ConcurrentLinkedQueue<>();
     private final AtomicInteger failedCalls = new AtomicInteger();
     private final AtomicInteger failedSyncs = new AtomicInteger();
 
-    private Simulation(Scenario scenario, SyncTransport hub) {
-        this.scenario = scenario;
-        this.hub = hub;
+    private Simulation(Region region, List<SyncTransport> hubs) {
+        this.region = region;
+        this.scenario = region.district();
         Random seeds = new Random(scenario.seed());
-        for (int i = 1; i <= scenario.phones(); i++) {
-            phones.add(new Phone(i, seeds.nextLong()));
+        int number = 0;
+        for (SyncTransport hub : hubs) {
+            District district = new District(hub);
+            for (int i = 0; i < scenario.phones(); i++) {
+                Phone phone = new Phone(++number, seeds.nextLong(), district);
+                district.phones.add(phone);
+                phones.add(phone);
+            }
+            districts.add(district);
         }
+        this.linkUp = new boolean[hubs.size() - 1];
+        Arrays.fill(linkUp, true);
+        this.links = new Random(seeds.nextLong());
     }
 
     /** Runs {@code scenario} against a new in-memory hub. */
     public static Report run(Scenario scenario) {
-        return run(scenario, new InMemoryHub());
+        return run(Region.line(1, scenario));
     }
 
     /** Runs {@code scenario} against {@code hub}, then checks every phone has the hub's records. */
     public static Report run(Scenario scenario, SyncTransport hub) {
-        return new Simulation(scenario, hub).run();
+        return new Simulation(Region.line(1, scenario), List.of(hub)).run();
+    }
+
+    /** Runs {@code region} with an in-memory hub in each district, linked to its neighbours. */
+    public static Report run(Region region) {
+        List<SyncTransport> hubs = new ArrayList<>();
+        for (int i = 1; i <= region.districts(); i++) {
+            hubs.add(new InMemoryHub(ReplicaId.of("hub-" + i)));
+        }
+        return new Simulation(region, hubs).run();
     }
 
     private Report run() {
@@ -86,20 +113,57 @@ public final class Simulation {
             for (int minute = 0; minute < scenario.minutes(); minute++) {
                 now.addAndGet(Duration.ofMinutes(1).toMillis());
                 syncTogether(threads, phones.stream().filter(Phone::liveOneMinute).toList());
+                hubsCatchUp();
+                moveLinks();
             }
-            // The network comes back: everyone syncs, then again to receive the rest.
+            // The network comes back. Every phone sends what it has to its hub.
             syncTogether(threads, phones);
+            // Every link comes back. Each pass carries changes at least one district further.
+            Arrays.fill(linkUp, true);
+            for (int pass = 1; pass < districts.size(); pass++) {
+                hubsCatchUp();
+            }
+            // Every phone receives what the other districts sent.
             syncTogether(threads, phones);
         }
         Duration elapsed = Duration.ofNanos(System.nanoTime() - started);
-        List<ReliefRecord> atHub = recordsAtHub();
-        boolean converged = phones.stream().allMatch(phone -> phone.device.pendingChanges() == 0
-                && byId(phone.device.records()).equals(atHub));
-        double signalShare = (double) minutesWithSignal / ((long) scenario.phones() * scenario.minutes());
-        Outcome outcome = new Outcome(scenario.phones(), scenario.minutes(), recordsCreated, changes, syncs,
-                atHub.size(), largestOutbox, signalShare, converged);
+
+        List<ReliefRecord> atHub = districts.getFirst().records();
+        boolean converged = districts.stream().allMatch(district -> district.records().equals(atHub))
+                && phones.stream().allMatch(phone -> phone.device.pendingChanges() == 0
+                        && byId(phone.device.records()).equals(atHub));
+        double signalShare = (double) minutesWithSignal / ((long) phones.size() * scenario.minutes());
+        double linkShare = linkUp.length == 0
+                ? 0
+                : (double) minutesWithLink / ((long) linkUp.length * scenario.minutes());
+        Outcome outcome = new Outcome(districts.size(), phones.size(), scenario.minutes(), recordsCreated, changes,
+                syncs, atHub.size(), largestOutbox, signalShare, linkShare, converged);
         long[] calls = callNanos.stream().mapToLong(Long::longValue).toArray();
         return new Report(outcome, Load.measure(elapsed, calls, failedCalls.get(), failedSyncs.get()));
+    }
+
+    /** Hubs whose link is up catch up with each other, one link at a time. */
+    private void hubsCatchUp() {
+        for (int i = 0; i < linkUp.length; i++) {
+            if (linkUp[i]) {
+                InMemoryHub left = (InMemoryHub) districts.get(i).hub;
+                InMemoryHub right = (InMemoryHub) districts.get(i + 1).hub;
+                left.pullFrom(right);
+                right.pullFrom(left);
+            }
+        }
+    }
+
+    /** Each link that is up may go down, and each that is down may come back. */
+    private void moveLinks() {
+        for (int i = 0; i < linkUp.length; i++) {
+            if (linkUp[i]) {
+                minutesWithLink++;
+            }
+            linkUp[i] = linkUp[i]
+                    ? links.nextDouble() >= region.linkDownChance()
+                    : links.nextDouble() < region.linkUpChance();
+        }
     }
 
     /**
@@ -124,20 +188,31 @@ public final class Simulation {
         }
     }
 
-    /** Reads every record from the hub through the same transport the phones use. */
-    private List<ReliefRecord> recordsAtHub() {
-        Map<RecordId, ReliefRecord> records = new TreeMap<>();
-        PullResponse page = hub.pull(PullRequest.first(SyncLimits.MAX_RECORDS_PER_MESSAGE));
-        page.records().forEach(record -> records.put(record.id(), record));
-        while (page.hasMore()) {
-            page = hub.pull(PullRequest.after(page.cursor(), SyncLimits.MAX_RECORDS_PER_MESSAGE));
-            page.records().forEach(record -> records.put(record.id(), record));
-        }
-        return List.copyOf(records.values());
-    }
-
     private static List<ReliefRecord> byId(List<ReliefRecord> records) {
         return records.stream().sorted(Comparator.comparing(ReliefRecord::id)).toList();
+    }
+
+    /** A district: its hub and the phones that sync with it. */
+    private static final class District {
+
+        private final SyncTransport hub;
+        private final List<Phone> phones = new ArrayList<>();
+
+        District(SyncTransport hub) {
+            this.hub = hub;
+        }
+
+        /** Reads every record from the hub through the same transport the phones use. */
+        List<ReliefRecord> records() {
+            Map<RecordId, ReliefRecord> records = new TreeMap<>();
+            PullResponse page = hub.pull(PullRequest.first(SyncLimits.MAX_RECORDS_PER_MESSAGE));
+            page.records().forEach(record -> records.put(record.id(), record));
+            while (page.hasMore()) {
+                page = hub.pull(PullRequest.after(page.cursor(), SyncLimits.MAX_RECORDS_PER_MESSAGE));
+                page.records().forEach(record -> records.put(record.id(), record));
+            }
+            return List.copyOf(records.values());
+        }
     }
 
     /** A real {@link Device} with a clock a few seconds off and a signal that comes and goes. */
@@ -145,13 +220,15 @@ public final class Simulation {
 
         private final Random random;
         private final Device device;
+        private final District district;
         private final SyncTransport link = new RoundLink();
         private boolean hasSignal = true;
         private CountDownLatch everyoneSent;
         private boolean sent;
 
-        Phone(int number, long seed) {
-            random = new Random(seed);
+        Phone(int number, long seed, District district) {
+            this.random = new Random(seed);
+            this.district = district;
             long skew = random.nextLong(-20_000, 20_001);
             device = new Device(ReplicaId.of("phone-%05d".formatted(number)), new InMemoryLocalStore(),
                     () -> now.get() + skew, new Random(random.nextLong()), MAX_DRIFT);
@@ -223,7 +300,7 @@ public final class Simulation {
 
             @Override
             public PushResponse push(PushRequest request) {
-                return timed(() -> hub.push(request));
+                return timed(() -> district.hub.push(request));
             }
 
             @Override
@@ -235,7 +312,7 @@ public final class Simulation {
                     Thread.currentThread().interrupt();
                     throw new IllegalStateException("interrupted while waiting for the other phones", e);
                 }
-                return timed(() -> hub.pull(request));
+                return timed(() -> district.hub.pull(request));
             }
 
             private <T> T timed(Supplier<T> call) {
@@ -266,24 +343,37 @@ public final class Simulation {
     /** The hub logic in memory, one call at a time like the real hub. */
     private static final class InMemoryHub implements SyncTransport {
 
-        private final Hub hub = new Hub(ReplicaId.of("hub-district"), new InMemoryStorage());
+        private final ReplicaId id;
+        private final InMemoryStorage storage = new InMemoryStorage();
+        private final Hub hub;
+        private final PeerSync peers;
         private final ReentrantLock lock = new ReentrantLock();
+
+        InMemoryHub(ReplicaId id) {
+            this.id = id;
+            this.hub = new Hub(id, storage);
+            this.peers = new PeerSync(id, storage, new InMemoryPeerCursors());
+        }
 
         @Override
         public PushResponse push(PushRequest request) {
-            lock.lock();
-            try {
-                return hub.push(request);
-            } finally {
-                lock.unlock();
-            }
+            return locked(() -> hub.push(request));
         }
 
         @Override
         public PullResponse pull(PullRequest request) {
+            return locked(() -> hub.pull(request));
+        }
+
+        /** Catches up with a neighbouring hub, as the hub service does on a schedule. */
+        void pullFrom(InMemoryHub neighbour) {
+            locked(() -> peers.catchUp(neighbour.id, neighbour::pull));
+        }
+
+        private <T> T locked(Supplier<T> call) {
             lock.lock();
             try {
-                return hub.pull(request);
+                return call.get();
             } finally {
                 lock.unlock();
             }

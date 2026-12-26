@@ -6,11 +6,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.reliefmesh.crdt.Randomized;
 import io.reliefmesh.crdt.ReplicaId;
 import io.reliefmesh.crdt.clock.HlcTimestamp;
+import io.reliefmesh.crdt.clock.VersionVector;
 import io.reliefmesh.model.FieldType;
 import io.reliefmesh.model.RecordId;
 import io.reliefmesh.model.RecordKind;
 import io.reliefmesh.model.ReliefRecord;
 import io.reliefmesh.sync.Cursor;
+import io.reliefmesh.sync.HubKnowledge;
 import io.reliefmesh.sync.PullRequest;
 import io.reliefmesh.sync.PullResponse;
 import io.reliefmesh.sync.PushRequest;
@@ -196,5 +198,23 @@ class SyncProtosTest {
         assertThatThrownBy(() -> SyncProtos.fromProto(io.reliefmesh.sync.grpc.v1.PushRequest.getDefaultInstance()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("at least one change");
+    }
+
+    @Test
+    void whatAHubKnowsSurvivesTheRoundTrip() {
+        ReplicaId gampaha = ReplicaId.of("hub-gampaha");
+        HubKnowledge knowledge = new HubKnowledge(COLOMBO, Map.of(
+                COLOMBO, VersionVector.of(Map.of(COLOMBO, 40L, gampaha, 12L)),
+                gampaha, VersionVector.of(Map.of(COLOMBO, 35L))));
+
+        assertThat(SyncProtos.fromProto(SyncProtos.toProto(knowledge))).isEqualTo(knowledge);
+    }
+
+    @Test
+    void aHubThatKnowsNothingYetSendsOnlyItsName() {
+        HubKnowledge knowledge = new HubKnowledge(COLOMBO, Map.of());
+
+        assertThat(SyncProtos.toProto(knowledge).getHoldsCount()).isZero();
+        assertThat(SyncProtos.fromProto(SyncProtos.toProto(knowledge))).isEqualTo(knowledge);
     }
 }

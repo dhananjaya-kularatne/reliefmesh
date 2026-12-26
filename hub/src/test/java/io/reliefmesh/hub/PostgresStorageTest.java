@@ -1,5 +1,6 @@
 package io.reliefmesh.hub;
 
+import io.reliefmesh.crdt.clock.PhysicalClock;
 import io.reliefmesh.hub.core.Storage;
 import io.reliefmesh.hub.core.StorageContract;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,8 +18,8 @@ class PostgresStorageTest extends StorageContract {
     private PlatformTransactionManager transactionManager;
 
     @Override
-    protected Storage newStorage() {
+    protected Storage newStorage(PhysicalClock clock) {
         jdbc.sql("TRUNCATE record_fields, records").update();
-        return new PostgresStorage(jdbc, transactionManager);
+        return new PostgresStorage(jdbc, transactionManager, clock);
     }
 }

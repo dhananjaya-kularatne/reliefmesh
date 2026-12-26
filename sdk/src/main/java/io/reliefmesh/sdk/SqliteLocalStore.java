@@ -28,7 +28,7 @@ import java.util.Optional;
 public final class SqliteLocalStore implements LocalStore {
 
     /** The version of the tables this code reads and writes. */
-    static final int SCHEMA_VERSION = 2;
+    static final int SCHEMA_VERSION = 3;
 
     private final Connection connection;
 
@@ -74,6 +74,9 @@ public final class SqliteLocalStore implements LocalStore {
         }
         if (version < 2) {
             migrateToVersion2(connection);
+        }
+        if (version < 3) {
+            migrateToVersion3(connection);
         }
     }
 
@@ -123,6 +126,15 @@ public final class SqliteLocalStore implements LocalStore {
             statement.execute("ALTER TABLE device_state DROP COLUMN cursor_hub");
             statement.execute("ALTER TABLE device_state DROP COLUMN cursor_position");
             statement.execute("PRAGMA user_version = 2");
+        }
+        connection.commit();
+    }
+
+    /** Version 3 notes when the last finished pull began. Unknown for older stores, so empty. */
+    private static void migrateToVersion3(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE device_state ADD COLUMN last_pulled INTEGER");
+            statement.execute("PRAGMA user_version = 3");
         }
         connection.commit();
     }
@@ -277,6 +289,49 @@ public final class SqliteLocalStore implements LocalStore {
                 }
             }
         });
+    }
+
+    @Override
+    public Optional<Long> lastPulled() {
+        return read(() -> {
+            try (Statement statement = connection.createStatement();
+                 ResultSet result = statement.executeQuery("SELECT last_pulled FROM device_state")) {
+                long startedAt = result.getLong(1);
+                return result.wasNull() ? Optional.empty() : Optional.of(startedAt);
+            }
+        });
+    }
+
+    @Override
+    public void pulled(long startedAt) {
+        inTransaction(() -> notePulled(startedAt));
+    }
+
+    @Override
+    public void reset(long startedAt) {
+        inTransaction(() -> {
+            List<ReliefRecord> waiting = new ArrayList<>();
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("DELETE FROM records");
+                statement.execute("DELETE FROM cursors");
+                try (ResultSet result = statement.executeQuery("SELECT data FROM outbox ORDER BY sequence")) {
+                    while (result.next()) {
+                        waiting.add(decode(result.getBytes(1)));
+                    }
+                }
+            }
+            for (ReliefRecord change : waiting) {
+                writeRecord(merged(change));
+            }
+            notePulled(startedAt);
+        });
+    }
+
+    private void notePulled(long startedAt) throws SQLException {
+        try (PreparedStatement update = connection.prepareStatement("UPDATE device_state SET last_pulled = ?")) {
+            update.setLong(1, startedAt);
+            update.executeUpdate();
+        }
     }
 
     @Override

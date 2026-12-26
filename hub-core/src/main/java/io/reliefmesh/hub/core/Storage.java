@@ -15,9 +15,14 @@ public interface Storage {
 
     /**
      * Merges {@code changes}, all or none. Each record that changes gets one new position;
-     * unchanged ones get none.
+     * unchanged ones get none. Fields that {@link Tombstones#admit} rules out are left out.
      */
-    void merge(List<ReliefRecord> changes);
+    void merge(List<ReliefRecord> changes, Source source);
+
+    /** Merges records from another hub. */
+    default void merge(List<ReliefRecord> changes) {
+        merge(changes, Source.HUB);
+    }
 
     /** Returns the stored record with {@code id}, or empty if there is none. */
     Optional<ReliefRecord> get(RecordId id);
@@ -35,4 +40,10 @@ public interface Storage {
 
     /** Returns the highest position given so far, 0 if nothing is stored. */
     long lastPosition();
+
+    /**
+     * Removes the tombstones of up to {@code limit} records at or before {@code position} that have
+     * not changed since {@code changedBefore} (epoch millis). Returns how many; positions stay.
+     */
+    int removeTombstones(long position, long changedBefore, int limit);
 }

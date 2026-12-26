@@ -2,12 +2,14 @@ package io.reliefmesh.sync.grpc;
 
 import io.reliefmesh.crdt.ReplicaId;
 import io.reliefmesh.crdt.clock.HlcTimestamp;
+import io.reliefmesh.crdt.clock.VersionVector;
 import io.reliefmesh.crdt.map.LwwMap;
 import io.reliefmesh.crdt.register.LwwRegister;
 import io.reliefmesh.model.RecordId;
 import io.reliefmesh.model.RecordKind;
 import io.reliefmesh.model.ReliefRecord;
 import io.reliefmesh.sync.Cursor;
+import io.reliefmesh.sync.HubKnowledge;
 import io.reliefmesh.sync.PullRequest;
 import io.reliefmesh.sync.PullResponse;
 import io.reliefmesh.sync.PushRequest;
@@ -103,6 +105,32 @@ public final class SyncProtos {
 
     public static Cursor fromProto(io.reliefmesh.sync.grpc.v1.Cursor proto) {
         return new Cursor(ReplicaId.of(proto.getHub()), proto.getPosition());
+    }
+
+    public static io.reliefmesh.sync.grpc.v1.KnowledgeResponse toProto(HubKnowledge knowledge) {
+        io.reliefmesh.sync.grpc.v1.KnowledgeResponse.Builder proto =
+                io.reliefmesh.sync.grpc.v1.KnowledgeResponse.newBuilder().setHub(knowledge.hub().value());
+        knowledge.holds().forEach((holder, positions) -> {
+            io.reliefmesh.sync.grpc.v1.HubHolds.Builder holds =
+                    io.reliefmesh.sync.grpc.v1.HubHolds.newBuilder().setHub(holder.value());
+            positions.counters().forEach(
+                    (origin, position) -> holds.addPositions(toProto(new Cursor(origin, position))));
+            proto.addHolds(holds);
+        });
+        return proto.build();
+    }
+
+    public static HubKnowledge fromProto(io.reliefmesh.sync.grpc.v1.KnowledgeResponse proto) {
+        Map<ReplicaId, VersionVector> holds = new HashMap<>();
+        for (io.reliefmesh.sync.grpc.v1.HubHolds holder : proto.getHoldsList()) {
+            Map<ReplicaId, Long> positions = new HashMap<>();
+            for (io.reliefmesh.sync.grpc.v1.Cursor position : holder.getPositionsList()) {
+                Cursor cursor = fromProto(position);
+                positions.merge(cursor.hub(), cursor.position(), Long::max);
+            }
+            holds.merge(ReplicaId.of(holder.getHub()), VersionVector.of(positions), VersionVector::merge);
+        }
+        return new HubKnowledge(ReplicaId.of(proto.getHub()), holds);
     }
 
     // Push

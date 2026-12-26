@@ -24,7 +24,7 @@ public record Scenario(int phones, int minutes, double loseSignalChance, double 
         return new Scenario(phones, minutes, 0.10, 0.05, 0.05, seed);
     }
 
-    private static void requireChance(String name, double chance) {
+    static void requireChance(String name, double chance) {
         if (!(chance >= 0 && chance <= 1)) {
             throw new IllegalArgumentException(name + " must be from 0 to 1: " + chance);
         }

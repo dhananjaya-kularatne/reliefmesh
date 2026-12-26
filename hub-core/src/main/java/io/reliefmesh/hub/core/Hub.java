@@ -30,7 +30,7 @@ public final class Hub {
 
     /** Stores a device's changes, all or none, and answers only once they are stored. */
     public PushResponse push(PushRequest request) {
-        storage.merge(request.changes());
+        storage.merge(request.changes(), Source.DEVICE);
         return new PushResponse(request.changes().size());
     }
 
