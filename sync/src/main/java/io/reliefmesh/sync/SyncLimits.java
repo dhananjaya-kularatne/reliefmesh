@@ -14,6 +14,12 @@ public final class SyncLimits {
      */
     public static final Duration TOMBSTONE_HORIZON = Duration.ofDays(60);
 
+    /**
+     * A device that has not finished a pull for this long downloads everything again. It is well
+     * inside {@link #TOMBSTONE_HORIZON}, so clocks that disagree by days are still safe.
+     */
+    public static final Duration RESYNC_AFTER = Duration.ofDays(30);
+
     private SyncLimits() {
     }
 
