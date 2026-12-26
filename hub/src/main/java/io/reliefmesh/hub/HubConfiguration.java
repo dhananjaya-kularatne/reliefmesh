@@ -1,6 +1,7 @@
 package io.reliefmesh.hub;
 
 import io.reliefmesh.crdt.ReplicaId;
+import io.reliefmesh.crdt.clock.PhysicalClock;
 import io.reliefmesh.hub.core.Hub;
 import io.reliefmesh.hub.core.PeerCursors;
 import io.reliefmesh.hub.core.PeerSync;
@@ -18,7 +19,7 @@ class HubConfiguration {
 
     @Bean
     PostgresStorage storage(JdbcClient jdbc, PlatformTransactionManager transactionManager) {
-        return new PostgresStorage(jdbc, transactionManager);
+        return new PostgresStorage(jdbc, transactionManager, PhysicalClock.system());
     }
 
     @Bean

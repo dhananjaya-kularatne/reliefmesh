@@ -2,10 +2,13 @@ package io.reliefmesh.hub;
 
 import io.reliefmesh.crdt.ReplicaId;
 import io.reliefmesh.crdt.clock.HlcTimestamp;
+import io.reliefmesh.crdt.clock.PhysicalClock;
 import io.reliefmesh.crdt.map.LwwMap;
 import io.reliefmesh.crdt.register.LwwRegister;
+import io.reliefmesh.hub.core.Source;
 import io.reliefmesh.hub.core.Storage;
 import io.reliefmesh.hub.core.StoredRecord;
+import io.reliefmesh.hub.core.Tombstones;
 import io.reliefmesh.model.RecordId;
 import io.reliefmesh.model.RecordKind;
 import io.reliefmesh.model.ReliefRecord;
@@ -39,30 +42,35 @@ public final class PostgresStorage implements Storage {
 
     private final JdbcClient jdbc;
     private final TransactionTemplate transactions;
+    private final PhysicalClock clock;
 
-    public PostgresStorage(JdbcClient jdbc, PlatformTransactionManager transactionManager) {
+    /** Uses {@code clock} to note when each record changed. */
+    public PostgresStorage(JdbcClient jdbc, PlatformTransactionManager transactionManager, PhysicalClock clock) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
         this.transactions = new TransactionTemplate(Objects.requireNonNull(transactionManager, "transactionManager"));
+        this.clock = Objects.requireNonNull(clock, "clock");
     }
 
     @Override
-    public void merge(List<ReliefRecord> changes) {
+    public void merge(List<ReliefRecord> changes, Source source) {
         List<ReliefRecord> checked = List.copyOf(Objects.requireNonNull(changes, "changes"));
-        transactions.executeWithoutResult(status -> mergeInTransaction(checked));
+        Objects.requireNonNull(source, "source");
+        transactions.executeWithoutResult(status -> mergeInTransaction(checked, source));
     }
 
-    private void mergeInTransaction(List<ReliefRecord> changes) {
+    private void mergeInTransaction(List<ReliefRecord> changes, Source source) {
         Map<RecordId, ReliefRecord> stored = new HashMap<>();
+        Map<RecordId, HlcTimestamp> removedUpTo = new HashMap<>();
         Map<RecordId, ReliefRecord> merged = new LinkedHashMap<>();
         for (ReliefRecord change : changes) {
             RecordId id = change.id();
-            if (merged.containsKey(id)) {
-                merged.put(id, merged.get(id).merge(change));
-            } else {
-                Optional<ReliefRecord> current = get(id);
-                current.ifPresent(record -> stored.put(id, record));
-                merged.put(id, current.map(record -> record.merge(change)).orElse(change));
+            if (!merged.containsKey(id)) {
+                get(id).ifPresent(record -> stored.put(id, record));
+                removedUpTo(id).ifPresent(upTo -> removedUpTo.put(id, upTo));
             }
+            ReliefRecord current = merged.containsKey(id) ? merged.get(id) : stored.get(id);
+            ReliefRecord admitted = Tombstones.admit(change, current, removedUpTo.get(id), source);
+            merged.put(id, current == null ? admitted : current.merge(admitted));
         }
 
         long position = lastPosition();
@@ -78,11 +86,15 @@ public final class PostgresStorage implements Storage {
     private void write(ReliefRecord record, long position) {
         UUID id = record.id().value();
         jdbc.sql("""
-                        INSERT INTO records (id, kind, position) VALUES (:id, :kind, :position)
-                        ON CONFLICT (id) DO UPDATE SET position = excluded.position""")
+                        INSERT INTO records (id, kind, position, changed_at)
+                        VALUES (:id, :kind, :position, :changedAt)
+                        ON CONFLICT (id) DO UPDATE SET
+                            position = excluded.position,
+                            changed_at = excluded.changed_at""")
                 .param("id", id)
                 .param("kind", record.kind().name())
                 .param("position", position)
+                .param("changedAt", clock.currentTimeMillis())
                 .update();
 
         record.fields().fields().forEach((field, register) -> jdbc.sql("""
@@ -137,6 +149,54 @@ public final class PostgresStorage implements Storage {
     @Override
     public long lastPosition() {
         return jdbc.sql("SELECT coalesce(max(position), 0) FROM records").query(Long.class).single();
+    }
+
+    @Override
+    public int removeTombstones(long position, long changedBefore, int limit) {
+        if (limit < 1) {
+            throw new IllegalArgumentException("limit must be at least 1: " + limit);
+        }
+        return transactions.execute(status -> {
+            List<Row> rows = jdbc.sql(SELECT_RECORDS.formatted("""
+                            (SELECT * FROM records x WHERE position <= :position AND changed_at < :changedBefore
+                                AND EXISTS (SELECT 1 FROM record_fields c WHERE c.record_id = x.id AND c.value IS NULL)
+                             ORDER BY position LIMIT :limit)"""))
+                    .param("position", position)
+                    .param("changedBefore", changedBefore)
+                    .param("limit", limit)
+                    .query(PostgresStorage::row)
+                    .list();
+            List<StoredRecord> records = assemble(rows);
+            for (StoredRecord stored : records) {
+                RecordId id = stored.record().id();
+                HlcTimestamp newest = Tombstones.newest(stored.record()).orElseThrow();
+                HlcTimestamp upTo = removedUpTo(id).filter(old -> old.isAfter(newest)).orElse(newest);
+                jdbc.sql("DELETE FROM record_fields WHERE record_id = :id AND value IS NULL")
+                        .param("id", id.value())
+                        .update();
+                jdbc.sql("""
+                                UPDATE records SET removed_wall_time = :wallTime, removed_logical = :logical,
+                                    removed_replica = :replica
+                                WHERE id = :id""")
+                        .param("wallTime", upTo.wallTime())
+                        .param("logical", upTo.logical())
+                        .param("replica", upTo.replica().value())
+                        .param("id", id.value())
+                        .update();
+            }
+            return records.size();
+        });
+    }
+
+    /** Returns the newest tombstone removed from the record, or empty if none was. */
+    private Optional<HlcTimestamp> removedUpTo(RecordId id) {
+        return jdbc.sql("""
+                        SELECT removed_wall_time, removed_logical, removed_replica FROM records
+                        WHERE id = :id AND removed_wall_time IS NOT NULL""")
+                .param("id", id.value())
+                .query((rs, rowNumber) -> new HlcTimestamp(rs.getLong("removed_wall_time"),
+                        rs.getInt("removed_logical"), ReplicaId.of(rs.getString("removed_replica"))))
+                .optional();
     }
 
     /** One row of {@link #SELECT_RECORDS}: a record and one of its fields, if it has any. */
