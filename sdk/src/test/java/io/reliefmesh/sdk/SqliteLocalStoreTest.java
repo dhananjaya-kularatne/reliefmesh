@@ -38,6 +38,7 @@ class SqliteLocalStoreTest extends LocalStoreContract {
             before.applyLocal(rescue(1).setDelta("people", "6", at(5_000, KAMAL)));
             before.acknowledge(List.of(1L));
             before.applyPulled(Priority.URGENT, List.of(rescue(2)), new Cursor(COLOMBO, 7));
+            before.pulled(9_000);
         }
 
         try (LocalStore after = SqliteLocalStore.open(file)) {
@@ -47,6 +48,7 @@ class SqliteLocalStoreTest extends LocalStoreContract {
             assertThat(after.cursor(Priority.URGENT)).contains(new Cursor(COLOMBO, 7));
             assertThat(after.cursor(Priority.ROUTINE)).isEmpty();
             assertThat(after.lastIssued()).contains(at(5_000, KAMAL));
+            assertThat(after.lastPulled()).contains(9_000L);
         }
     }
 
@@ -81,6 +83,7 @@ class SqliteLocalStoreTest extends LocalStoreContract {
             assertThat(store.cursor(Priority.URGENT)).contains(new Cursor(COLOMBO, 9));
             assertThat(store.cursor(Priority.ROUTINE)).contains(new Cursor(COLOMBO, 9));
             assertThat(store.lastIssued()).contains(at(1_000, KAMAL));
+            assertThat(store.lastPulled()).as("unknown, so the next sync starts over").isEmpty();
         }
     }
 
