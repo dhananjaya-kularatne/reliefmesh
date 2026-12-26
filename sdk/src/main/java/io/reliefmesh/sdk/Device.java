@@ -15,6 +15,7 @@ import io.reliefmesh.sync.PushRequest;
 import io.reliefmesh.sync.PushResponse;
 import io.reliefmesh.sync.SyncLimits;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -140,7 +141,8 @@ public final class Device {
 
     /**
      * Sends the outbox, then pulls what changed on the hub, urgent records first both ways. Failed
-     * calls are retried with smaller batches; a sync that gives up loses nothing.
+     * calls are retried with smaller batches; a sync that gives up loses nothing. A device that was
+     * away too long, or moved to another hub, downloads everything again.
      */
     public SyncResult sync(SyncTransport transport) {
         Objects.requireNonNull(transport, "transport");
@@ -183,6 +185,11 @@ public final class Device {
 
     // Urgent kinds first, each priority with its own cursor: a record never changes kind.
     private int pull(SyncTransport transport) {
+        long startedAt = physicalClock.currentTimeMillis();
+        locked(() -> {
+            prepareToPull(startedAt);
+            return null;
+        });
         int pulled = 0;
         for (Priority priority : Priority.values()) {
             boolean more = true;
@@ -198,6 +205,11 @@ public final class Device {
                     continue;
                 }
                 PullResponse page = answer.get();
+                if (cursor.isPresent() && !cursor.get().hub().equals(page.cursor().hub())) {
+                    // Another hub may have removed tombstones this device never saw, so start over.
+                    reset(startedAt);
+                    return pulled + pull(transport);
+                }
                 locked(() -> {
                     store.applyPulled(priority, page.records(), page.cursor());
                     return null;
@@ -206,7 +218,34 @@ public final class Device {
                 more = page.hasMore();
             }
         }
+        locked(() -> {
+            store.pulled(startedAt);
+            return null;
+        });
         return pulled;
+    }
+
+    /**
+     * Starts over if the records may miss tombstones the hub has since removed: the last pull is
+     * too old, or unknown though the device has pulled before.
+     */
+    private void prepareToPull(long now) {
+        Optional<Long> last = store.lastPulled();
+        boolean pulledBefore = Arrays.stream(Priority.values())
+                .anyMatch(priority -> store.cursor(priority).isPresent());
+        if (last.isEmpty() && !pulledBefore) {
+            // Only its own records, which no hub had before: up to date from now.
+            store.pulled(now);
+        } else if (last.isEmpty() || now - last.get() > SyncLimits.RESYNC_AFTER.toMillis()) {
+            store.reset(now);
+        }
+    }
+
+    private void reset(long startedAt) {
+        locked(() -> {
+            store.reset(startedAt);
+            return null;
+        });
     }
 
     /** Calls the hub. On failure, shrinks the batch and returns empty, until too many in a row. */
