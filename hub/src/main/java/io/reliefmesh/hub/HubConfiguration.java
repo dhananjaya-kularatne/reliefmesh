@@ -1,6 +1,7 @@
 package io.reliefmesh.hub;
 
 import io.reliefmesh.crdt.ReplicaId;
+import io.reliefmesh.crdt.clock.PhysicalClock;
 import io.reliefmesh.hub.core.Hub;
 import io.reliefmesh.hub.core.PeerCursors;
 import io.reliefmesh.hub.core.PeerSync;
@@ -18,7 +19,7 @@ class HubConfiguration {
 
     @Bean
     PostgresStorage storage(JdbcClient jdbc, PlatformTransactionManager transactionManager) {
-        return new PostgresStorage(jdbc, transactionManager);
+        return new PostgresStorage(jdbc, transactionManager, PhysicalClock.system());
     }
 
     @Bean
@@ -34,6 +35,11 @@ class HubConfiguration {
     @Bean
     PeerSync peerSync(HubProperties properties, Storage storage, PeerCursors cursors) {
         return new PeerSync(ReplicaId.of(properties.id()), storage, cursors);
+    }
+
+    @Bean
+    TombstoneCleanup tombstoneCleanup(HubProperties properties, PeerSync sync, Storage storage, HubThread hubThread) {
+        return new TombstoneCleanup(properties, sync, storage, hubThread, PhysicalClock.system());
     }
 
     @Bean

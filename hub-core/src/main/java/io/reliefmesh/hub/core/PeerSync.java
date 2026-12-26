@@ -37,6 +37,11 @@ public final class PeerSync {
         this.cursors = Objects.requireNonNull(cursors, "cursors");
     }
 
+    /** Returns this hub's ID. */
+    public ReplicaId self() {
+        return self;
+    }
+
     /** Returns the request for the next page from {@code peer}. */
     public PullRequest nextRequest(ReplicaId peer) {
         requireOther(peer);
@@ -54,7 +59,7 @@ public final class PeerSync {
         if (!page.cursor().hub().equals(peer)) {
             throw new IllegalStateException("asked " + peer + " but " + page.cursor().hub() + " answered");
         }
-        storage.merge(page.records());
+        storage.merge(page.records(), Source.HUB);
         cursors.put(page.cursor());
     }
 

@@ -9,24 +9,27 @@ import static io.reliefmesh.hub.core.TestRecords.supply;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.reliefmesh.crdt.clock.PhysicalClock;
 import io.reliefmesh.model.RecordKind;
 import io.reliefmesh.model.ReliefRecord;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** The behaviour every {@link Storage} must have. Each implementation's test extends this. */
 public abstract class StorageContract {
 
+    private final AtomicLong now = new AtomicLong(10_000);
     private Storage storage;
 
-    /** Returns a new, empty storage. */
-    protected abstract Storage newStorage();
+    /** Returns a new, empty storage that notes when records change with {@code clock}. */
+    protected abstract Storage newStorage(PhysicalClock clock);
 
     @BeforeEach
     public void createStorage() {
-        storage = newStorage();
+        storage = newStorage(now::get);
     }
 
     @Test
@@ -146,5 +149,138 @@ public abstract class StorageContract {
     public void rejectsANegativePositionOrALimitBelowOne() {
         assertThatThrownBy(() -> storage.changedAfter(-1, 10)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> storage.changedAfter(0, 0)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /** Stores rescue(1) with "people" cleared at 2_000, at the clock's current time. */
+    private void storeWithPeopleCleared() {
+        storage.merge(List.of(rescue(1)));
+        storage.merge(List.of(rescue(1).clearDelta("people", at(2_000, NIMALI))));
+    }
+
+    private boolean hasEntry(String field) {
+        return storage.get(id(1)).orElseThrow().fields().fields().containsKey(field);
+    }
+
+    @Test
+    public void removesTombstonesFromARecordUnchangedSinceTheCutOff() {
+        storeWithPeopleCleared();
+        ReliefRecord before = storage.get(id(1)).orElseThrow();
+
+        assertThat(storage.removeTombstones(2, 10_001, 10)).isEqualTo(1);
+
+        assertThat(hasEntry("people")).isFalse();
+        assertThat(storage.get(id(1)).orElseThrow().values()).isEqualTo(before.values());
+        assertThat(storage.lastPosition()).isEqualTo(2);
+        assertThat(storage.changedAfter(0, 10)).extracting(StoredRecord::position).containsExactly(2L);
+    }
+
+    @Test
+    public void keepsTombstonesOfARecordThatChangedAtOrAfterTheCutOff() {
+        storeWithPeopleCleared();
+
+        assertThat(storage.removeTombstones(2, 10_000, 10)).isZero();
+
+        assertThat(hasEntry("people")).isTrue();
+    }
+
+    @Test
+    public void notesTheTimeOfTheLatestChange() {
+        storage.merge(List.of(rescue(1).clearDelta("people", at(2_000, NIMALI))));
+        now.set(20_000);
+        storage.merge(List.of(rescue(1).setDelta("situation", "roof", at(3_000, NIMALI))));
+
+        assertThat(storage.removeTombstones(2, 15_000, 10)).isZero();
+        assertThat(storage.removeTombstones(2, 20_001, 10)).isEqualTo(1);
+    }
+
+    @Test
+    public void keepsTombstonesOfRecordsAfterThePosition() {
+        storage.merge(List.of(rescue(1).clearDelta("people", at(2_000, NIMALI))));
+        storage.merge(List.of(rescue(2).clearDelta("people", at(2_000, NIMALI))));
+
+        assertThat(storage.removeTombstones(1, 10_001, 10)).isEqualTo(1);
+
+        assertThat(storage.get(id(1)).orElseThrow().fields().fields()).doesNotContainKey("people");
+        assertThat(storage.get(id(2)).orElseThrow().fields().fields()).containsKey("people");
+    }
+
+    @Test
+    public void removesFromAtMostTheLimitOfRecordsLowestPositionFirst() {
+        for (int seed = 1; seed <= 3; seed++) {
+            storage.merge(List.of(rescue(seed).clearDelta("people", at(2_000, NIMALI))));
+        }
+        storage.merge(List.of(rescue(4)));
+
+        assertThat(storage.removeTombstones(4, 10_001, 2)).isEqualTo(2);
+        assertThat(storage.get(id(3)).orElseThrow().fields().fields()).containsKey("people");
+        assertThat(storage.removeTombstones(4, 10_001, 2)).isEqualTo(1);
+        assertThat(storage.removeTombstones(4, 10_001, 2)).isZero();
+    }
+
+    @Test
+    public void ignoresARemovedTombstoneArrivingAgain() {
+        storeWithPeopleCleared();
+        storage.removeTombstones(2, 10_001, 10);
+
+        storage.merge(List.of(rescue(1).clearDelta("people", at(2_000, NIMALI))), Source.HUB);
+        storage.merge(List.of(rescue(1).clearDelta("people", at(2_000, NIMALI))), Source.DEVICE);
+
+        assertThat(hasEntry("people")).isFalse();
+        assertThat(storage.lastPosition()).isEqualTo(2);
+    }
+
+    @Test
+    public void ignoresAnOldValueFromADeviceForARemovedField() {
+        storeWithPeopleCleared();
+        storage.removeTombstones(2, 10_001, 10);
+
+        storage.merge(List.of(rescue(1).setDelta("people", "9", at(1_500, KAMAL))), Source.DEVICE);
+
+        assertThat(storage.get(id(1)).orElseThrow().get("people")).isEmpty();
+        assertThat(storage.lastPosition()).isEqualTo(2);
+    }
+
+    @Test
+    public void takesAnOldValueFromAnotherHubWhichHeldTheTombstone() {
+        storeWithPeopleCleared();
+        storage.removeTombstones(2, 10_001, 10);
+
+        storage.merge(List.of(rescue(1).setDelta("people", "9", at(1_500, KAMAL))), Source.HUB);
+
+        assertThat(storage.get(id(1)).orElseThrow().get("people")).contains("9");
+    }
+
+    @Test
+    public void takesNewerChangesToARemovedField() {
+        storeWithPeopleCleared();
+        storage.removeTombstones(2, 10_001, 10);
+
+        storage.merge(List.of(rescue(1).setDelta("people", "2", at(2_001, KAMAL))), Source.DEVICE);
+
+        assertThat(storage.get(id(1)).orElseThrow().get("people")).contains("2");
+        assertThat(storage.lastPosition()).isEqualTo(3);
+    }
+
+    @Test
+    public void takesOldChangesToFieldsTheRecordStillHas() {
+        storeWithPeopleCleared();
+        storage.removeTombstones(2, 10_001, 10);
+
+        storage.merge(List.of(rescue(1).setDelta("location", "Malabe", at(1_500, KAMAL))), Source.DEVICE);
+
+        assertThat(storage.get(id(1)).orElseThrow().get("location")).contains("Malabe");
+    }
+
+    @Test
+    public void remembersTheNewestTombstoneEverRemoved() {
+        storage.merge(List.of(rescue(1).clearDelta("people", at(4_000, NIMALI))));
+        storage.removeTombstones(1, 10_001, 10);
+        storage.merge(List.of(rescue(1).setDelta("situation", "roof", at(2_500, KAMAL))), Source.HUB);
+        storage.merge(List.of(rescue(1).clearDelta("situation", at(3_000, KAMAL))), Source.HUB);
+        storage.removeTombstones(3, 10_001, 10);
+
+        storage.merge(List.of(rescue(1).setDelta("people", "9", at(3_500, KAMAL))), Source.DEVICE);
+
+        assertThat(storage.get(id(1)).orElseThrow().get("people")).isEmpty();
     }
 }

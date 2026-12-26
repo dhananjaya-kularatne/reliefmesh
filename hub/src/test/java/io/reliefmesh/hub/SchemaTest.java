@@ -16,7 +16,8 @@ class SchemaTest {
 
     @Test
     void createsTheRecordTables() {
-        assertThat(columns("records")).containsExactly("id", "kind", "position");
+        assertThat(columns("records")).containsExactly("id", "kind", "position", "changed_at",
+                "removed_wall_time", "removed_logical", "removed_replica");
         assertThat(columns("record_fields"))
                 .containsExactly("record_id", "field", "value", "wall_time", "logical", "replica");
     }
@@ -27,7 +28,7 @@ class SchemaTest {
                 .query(String.class)
                 .list();
 
-        assertThat(applied).containsExactly("1", "2", "3");
+        assertThat(applied).containsExactly("1", "2", "3", "4");
     }
 
     @Test
@@ -42,6 +43,15 @@ class SchemaTest {
                 .single();
 
         assertThat(index).contains("(kind, \"position\")");
+    }
+
+    @Test
+    void indexesOnlyTheClearedFields() {
+        String index = jdbc.sql("SELECT indexdef FROM pg_indexes WHERE indexname = 'record_fields_cleared'")
+                .query(String.class)
+                .single();
+
+        assertThat(index).contains("(record_id) WHERE (value IS NULL)");
     }
 
     private List<String> columns(String table) {
