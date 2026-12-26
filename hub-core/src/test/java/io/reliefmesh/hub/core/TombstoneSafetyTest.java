@@ -68,15 +68,12 @@ class TombstoneSafetyTest {
                                     ? random.nextLong(HORIZON.toMillis() * 3 / 2, HORIZON.toMillis() * 3)
                                     : random.nextLong(HORIZON.toMillis() / 2);
                             waiting.add(new Late(change, now.get() + wait));
-                            if (late) {
-                                tooLate.add(newest(change));
-                            }
                         }
                     }
                     case 2 -> district.catchUp(neighbourOf(line, district, random));
                     case 3 -> now.addAndGet(random.nextLong(HORIZON.toMillis() / 4));
                     case 4 -> removedInAll.addAndGet(district.collector.collect());
-                    default -> deliverDue(waiting, now.get(), line, random);
+                    default -> deliverDue(waiting, now.get(), line, random, tooLate);
                 }
             }
 
@@ -88,7 +85,7 @@ class TombstoneSafetyTest {
                     catchUpEverywhere(line);
                     line.forEach(district -> removedInAll.addAndGet(district.collector.collect()));
                 }
-                line.get(random.nextInt(line.size())).push(late.change());
+                send(late.change(), now.get(), line, random, tooLate);
             }
             catchUpEverywhere(line);
 
@@ -108,15 +105,28 @@ class TombstoneSafetyTest {
     private record Late(ReliefRecord change, long sendAt) {
     }
 
-    /** Sends every change whose time has come, each to any hub: the phone may have moved. */
-    private static void deliverDue(List<Late> waiting, long now, List<District> line, Random random) {
+    /** Sends every change whose time has come. */
+    private static void deliverDue(List<Late> waiting, long now, List<District> line, Random random,
+                                   Set<HlcTimestamp> tooLate) {
         waiting.removeIf(late -> {
             if (late.sendAt() > now) {
                 return false;
             }
-            line.get(random.nextInt(line.size())).push(late.change());
+            send(late.change(), now, line, random, tooLate);
             return true;
         });
+    }
+
+    /**
+     * Sends a change to any hub, as the phone may have moved. One that arrives a horizon after it
+     * was made, less a second for clock skew, may be dropped by design, so it counts as too late.
+     */
+    private static void send(ReliefRecord change, long now, List<District> line, Random random,
+                             Set<HlcTimestamp> tooLate) {
+        if (now - newest(change).wallTime() >= HORIZON.toMillis() - 1_000) {
+            tooLate.add(newest(change));
+        }
+        line.get(random.nextInt(line.size())).push(change);
     }
 
     private static void catchUpEverywhere(List<District> line) {
