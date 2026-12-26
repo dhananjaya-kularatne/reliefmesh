@@ -73,7 +73,8 @@ class PeerLinksTest {
     }
 
     private PeerLinks linksTo(Duration interval, Peer... peers) {
-        links = new PeerLinks(new HubProperties(HubIntegrationTest.HUB_ID, List.of(peers), interval), sync, hubThread);
+        HubProperties properties = new HubProperties(HubIntegrationTest.HUB_ID, List.of(peers), interval, null);
+        links = new PeerLinks(properties, sync, hubThread);
         return links;
     }
 

@@ -38,6 +38,11 @@ class HubConfiguration {
     }
 
     @Bean
+    TombstoneCleanup tombstoneCleanup(HubProperties properties, PeerSync sync, Storage storage, HubThread hubThread) {
+        return new TombstoneCleanup(properties, sync, storage, hubThread, PhysicalClock.system());
+    }
+
+    @Bean
     PeerLinks peerLinks(HubProperties properties, PeerSync sync, HubThread hubThread) {
         return new PeerLinks(properties, sync, hubThread);
     }
