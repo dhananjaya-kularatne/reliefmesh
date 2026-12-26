@@ -37,6 +37,21 @@ public interface LocalStore extends AutoCloseable {
     Optional<Cursor> cursor(Priority priority);
 
     /**
+     * Returns when the pull the records are up to date with began (epoch millis), or empty if
+     * that is not known.
+     */
+    Optional<Long> lastPulled();
+
+    /** Notes that the records are up to date with a pull begun at {@code startedAt}. */
+    void pulled(long startedAt);
+
+    /**
+     * Drops every pulled record and cursor and rebuilds the records from the outbox, so the next
+     * pull downloads everything. Counts as a pull begun at {@code startedAt}.
+     */
+    void reset(long startedAt);
+
+    /**
      * Returns the latest timestamp of a change made here, so the clock can resume after a restart.
      */
     Optional<HlcTimestamp> lastIssued();

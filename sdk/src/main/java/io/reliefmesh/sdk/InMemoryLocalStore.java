@@ -25,6 +25,7 @@ public final class InMemoryLocalStore implements LocalStore {
     private long lastSequence;
     private final Map<Priority, Cursor> cursors = new EnumMap<>(Priority.class);
     private HlcTimestamp lastIssued;
+    private Long lastPulled;
 
     @Override
     public void applyLocal(ReliefRecord change) {
@@ -101,6 +102,24 @@ public final class InMemoryLocalStore implements LocalStore {
     @Override
     public Optional<Cursor> cursor(Priority priority) {
         return Optional.ofNullable(cursors.get(Objects.requireNonNull(priority, "priority")));
+    }
+
+    @Override
+    public Optional<Long> lastPulled() {
+        return Optional.ofNullable(lastPulled);
+    }
+
+    @Override
+    public void pulled(long startedAt) {
+        lastPulled = startedAt;
+    }
+
+    @Override
+    public void reset(long startedAt) {
+        records.clear();
+        cursors.clear();
+        outbox.values().forEach(change -> records.put(change.id(), merged(change)));
+        lastPulled = startedAt;
     }
 
     @Override
