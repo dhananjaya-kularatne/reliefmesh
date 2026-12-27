@@ -3,16 +3,18 @@ package io.reliefmesh.harness;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
- * Calls between nodes over links that lose requests, lose answers, and deliver copies late. A
- * seeded random decides each fault, and every call is written to a trace.
+ * Calls between nodes over links that lose requests, lose answers, and deliver copies late. Nodes
+ * can be down and the network split. A seeded random decides each fault, and all goes in a trace.
  */
 public final class Network {
 
@@ -47,6 +49,8 @@ public final class Network {
     private final Random random;
     private final Map<String, Conditions> links = new HashMap<>();
     private final List<String> trace = new ArrayList<>();
+    private final Set<String> down = new HashSet<>();
+    private Set<String> cutOff = Set.of();
     private Conditions everywhere = Conditions.PERFECT;
 
     public Network(Scheduler scheduler, Random random) {
@@ -69,11 +73,48 @@ public final class Network {
         links.clear();
     }
 
+    /** Splits the network in two: {@code side} reaches only itself, and the rest only the rest. */
+    public void split(Set<String> side) {
+        cutOff = Set.copyOf(side);
+        record("split off " + cutOff.stream().sorted().toList());
+    }
+
+    /** Joins the two sides again. */
+    public void heal() {
+        cutOff = Set.of();
+        record("healed");
+    }
+
+    /** Takes {@code node} off the network, as when it crashes: nothing reaches it or leaves it. */
+    public void down(String node) {
+        down.add(node);
+        record(node + " down");
+    }
+
+    /** Puts {@code node} back on the network. */
+    public void up(String node) {
+        down.remove(node);
+        record(node + " up");
+    }
+
+    /** Returns whether a call from {@code from} can reach {@code to} now. */
+    public boolean reachable(String from, String to) {
+        return !down.contains(from) && !down.contains(to) && cutOff.contains(from) == cutOff.contains(to);
+    }
+
+    /** Writes an event, such as a fault, to the trace. */
+    public void record(String event) {
+        trace.add(String.format(Locale.ROOT, "%d %s", scheduler.clock().currentTimeMillis(), event));
+    }
+
     /**
      * Sends a request from {@code from} to {@code to}, where {@code handler} answers it. Throws
-     * {@link NetworkFailure} when the request or its answer is lost.
+     * {@link NetworkFailure} when the request or its answer is lost, or {@code to} is unreachable.
      */
     public <A> A call(String from, String to, String what, Supplier<A> handler) {
+        if (!reachable(from, to)) {
+            throw failed(from, to, what, "unreachable");
+        }
         Conditions conditions = links.getOrDefault(link(from, to), everywhere);
         if (random.nextDouble() < conditions.lossChance()) {
             throw failed(from, to, what, "request lost");
@@ -83,8 +124,13 @@ public final class Network {
             long delay = random.nextLong(conditions.maxDuplicateDelay().toMillis() + 1);
             note(from, to, what, "copy due in " + delay + " ms");
             scheduler.after(delay, () -> {
-                note(from, to, what, "copy delivered");
-                handler.get();
+                // Already on its way, so it arrives even if the sender went down since.
+                if (!down.contains(to) && cutOff.contains(from) == cutOff.contains(to)) {
+                    note(from, to, what, "copy delivered");
+                    handler.get();
+                } else {
+                    note(from, to, what, "copy dropped, unreachable");
+                }
             });
         }
         if (random.nextDouble() < conditions.lostAnswerChance()) {
@@ -105,8 +151,7 @@ public final class Network {
     }
 
     private void note(String from, String to, String what, String outcome) {
-        trace.add(String.format(Locale.ROOT, "%d %s -> %s %s: %s",
-                scheduler.clock().currentTimeMillis(), from, to, what, outcome));
+        record(from + " -> " + to + " " + what + ": " + outcome);
     }
 
     private static String link(String a, String b) {

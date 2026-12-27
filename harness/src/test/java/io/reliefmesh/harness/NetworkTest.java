@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class NetworkTest {
@@ -102,5 +103,46 @@ class NetworkTest {
         assertThatIllegalArgumentException().isThrownBy(() -> new Conditions(1.5, 0, 0, Duration.ZERO));
         assertThatIllegalArgumentException().isThrownBy(() -> new Conditions(0, Double.NaN, 0, Duration.ZERO));
         assertThatIllegalArgumentException().isThrownBy(() -> new Conditions(0, 0, 0, Duration.ofSeconds(-1)));
+    }
+
+    @Test
+    void aSplitCutsOffOneSideFromTheOtherUntilItHeals() {
+        network.split(Set.of("hub-kandy", "phone-nimali"));
+
+        assertThatThrownBy(() -> call("hub-colombo", "hub-kandy")).hasMessageEndingWith("unreachable");
+        assertThatThrownBy(() -> call("phone-nimali", "hub-colombo")).isInstanceOf(NetworkFailure.class);
+        assertThat(call("phone-nimali", "hub-kandy")).isEqualTo("page");
+        assertThat(call("phone-kamal", "hub-colombo")).isEqualTo("page");
+
+        network.heal();
+        assertThat(call("hub-colombo", "hub-kandy")).isEqualTo("page");
+    }
+
+    @Test
+    void nothingReachesOrLeavesANodeThatIsDown() {
+        network.down("hub-colombo");
+
+        assertThatThrownBy(() -> call("phone-kamal", "hub-colombo")).isInstanceOf(NetworkFailure.class);
+        assertThatThrownBy(() -> call("hub-colombo", "hub-kandy")).isInstanceOf(NetworkFailure.class);
+        assertThat(handled).isEmpty();
+
+        network.up("hub-colombo");
+        assertThat(call("phone-kamal", "hub-colombo")).isEqualTo("page");
+    }
+
+    @Test
+    void aLateCopyIsDroppedIfItsReceiverWentDownButNotItsSender() {
+        network.conditions(new Conditions(0, 0, 1, Duration.ofSeconds(10)));
+        call("phone-kamal", "hub-colombo");
+        call("phone-nimali", "hub-kandy");
+
+        network.down("hub-colombo");
+        network.down("phone-nimali");
+        scheduler.runUntil(10_000);
+
+        assertThat(handled).hasSize(3);
+        assertThat(network.trace())
+                .anyMatch(line -> line.endsWith("phone-kamal -> hub-colombo pull: copy dropped, unreachable"))
+                .anyMatch(line -> line.endsWith("phone-nimali -> hub-kandy pull: copy delivered"));
     }
 }

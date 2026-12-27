@@ -27,6 +27,7 @@ final class Districts {
     final Network network;
     final List<HubNode> hubs = new ArrayList<>();
     final List<List<PhoneNode>> phones = new ArrayList<>();
+    private Faults faults;
 
     Districts(Random random, int districts, int phonesEach) {
         this.random = random;
@@ -35,11 +36,18 @@ final class Districts {
             hubs.add(new HubNode("hub-" + (char) ('a' + d), network, scheduler.clock()));
             List<PhoneNode> here = new ArrayList<>();
             for (int p = 0; p < phonesEach; p++) {
-                here.add(new PhoneNode("phone-" + (char) ('a' + d) + p, network, scheduler.clock(),
-                        new Random(random.nextLong())));
+                here.add(new PhoneNode("phone-" + (char) ('a' + d) + p, hubs.getLast().name(), network,
+                        scheduler.clock(), new Random(random.nextLong())));
             }
             phones.add(here);
         }
+    }
+
+    /** Adds faults to every step from now on: crashes, network splits and clock jumps. */
+    Faults withFaults(Faults.Chances chances) {
+        faults = new Faults(network, new Random(random.nextLong()), hubs,
+                phones.stream().flatMap(List::stream).toList(), chances);
+        return faults;
     }
 
     /** Returns conditions with each fault up to {@code worst} likely. */
@@ -51,8 +59,14 @@ final class Districts {
     /** One minute: late copies arrive, phones change and sync records, and hubs catch up. */
     void step() {
         scheduler.runUntil(now() + MINUTE.toMillis());
+        if (faults != null) {
+            faults.step();
+        }
         for (int d = 0; d < hubs.size(); d++) {
             for (PhoneNode phone : phones.get(d)) {
+                if (!phone.isUp()) {
+                    continue;
+                }
                 if (random.nextInt(3) == 0) {
                     change(phone.device());
                 }
@@ -66,8 +80,11 @@ final class Districts {
         }
     }
 
-    /** Makes the network perfect, lets late copies arrive, and syncs everything until settled. */
+    /** Repairs every fault, makes the network perfect, lets late copies arrive, then syncs all. */
     void settle() {
+        if (faults != null) {
+            faults.repairAll();
+        }
         network.resetLinks();
         network.conditions(Conditions.PERFECT);
         scheduler.runUntil(now() + Duration.ofHours(1).toMillis());
