@@ -7,15 +7,20 @@ import io.reliefmesh.hub.core.InMemoryPeerCursors;
 import io.reliefmesh.hub.core.InMemoryStorage;
 import io.reliefmesh.hub.core.PeerLink;
 import io.reliefmesh.hub.core.PeerSync;
+import io.reliefmesh.hub.core.Storage;
 import io.reliefmesh.hub.core.StoredRecord;
 import io.reliefmesh.model.ReliefRecord;
 import io.reliefmesh.sync.HubKnowledge;
 import io.reliefmesh.sync.PullRequest;
 import io.reliefmesh.sync.PullResponse;
+import io.reliefmesh.sync.PushRequest;
+import io.reliefmesh.sync.PushResponse;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * A district hub running the real hub logic, which other nodes reach only through the network. Its
@@ -26,17 +31,23 @@ public final class HubNode {
     private final ReplicaId id;
     private final Network network;
     private final NodeClock clock;
-    private final InMemoryStorage storage;
+    private final Storage storage;
     private final InMemoryPeerCursors cursors = new InMemoryPeerCursors();
     private Hub hub;
     private PeerSync sync;
+    private final List<ReliefRecord> acknowledged = new ArrayList<>();
     private boolean up = true;
 
     public HubNode(String id, Network network, PhysicalClock time) {
+        this(id, network, time, InMemoryStorage::new);
+    }
+
+    /** Uses the storage {@code storage} makes from the hub's clock, so a test can break it. */
+    HubNode(String id, Network network, PhysicalClock time, Function<PhysicalClock, Storage> storage) {
         this.id = ReplicaId.of(id);
         this.network = Objects.requireNonNull(network, "network");
         this.clock = new NodeClock(time);
-        this.storage = new InMemoryStorage(clock);
+        this.storage = storage.apply(clock);
         start();
     }
 
@@ -78,6 +89,23 @@ public final class HubNode {
 
     Hub hub() {
         return hub;
+    }
+
+    /** Stores a phone's changes. Once this returns, the hub has promised to keep them. */
+    PushResponse receive(PushRequest request) {
+        PushResponse response = hub.push(request);
+        acknowledged.addAll(request.changes());
+        return response;
+    }
+
+    /** Returns every change this hub has acknowledged, oldest first. */
+    List<ReliefRecord> acknowledged() {
+        return List.copyOf(acknowledged);
+    }
+
+    /** Returns every record with its position, lowest first. */
+    List<StoredRecord> stored() {
+        return storage.changedAfter(0, Integer.MAX_VALUE);
     }
 
     PeerSync sync() {

@@ -88,7 +88,7 @@ public final class PhoneNode {
         SyncTransport transport = new SyncTransport() {
             @Override
             public PushResponse push(PushRequest request) {
-                return network.call(name, hub.name(), "push", () -> hub.hub().push(request));
+                return network.call(name, hub.name(), "push", () -> hub.receive(request));
             }
 
             @Override
