@@ -27,6 +27,7 @@ final class Districts {
     final Network network;
     final List<HubNode> hubs = new ArrayList<>();
     final List<List<PhoneNode>> phones = new ArrayList<>();
+    final Checker checker;
     private Faults faults;
 
     Districts(Random random, int districts, int phonesEach) {
@@ -41,6 +42,7 @@ final class Districts {
             }
             phones.add(here);
         }
+        checker = new Checker(hubs, phones.stream().flatMap(List::stream).toList(), scheduler.clock());
     }
 
     /** Adds faults to every step from now on: crashes, network splits and clock jumps. */
@@ -78,6 +80,7 @@ final class Districts {
                 hubs.get(d).catchUp(hubs.get(neighbour(d)));
             }
         }
+        checker.afterStep();
     }
 
     /** Repairs every fault, makes the network perfect, lets late copies arrive, then syncs all. */
@@ -100,18 +103,12 @@ final class Districts {
             }
         }
         forEachPhone((phone, hub) -> assertThat(phone.sync(hub)).isTrue());
+        checker.afterStep();
     }
 
     /** Every hub holds the same records, and every phone holds those with nothing left to send. */
     void assertConverged() {
-        List<ReliefRecord> expected = hubs.getFirst().records();
-        for (HubNode hub : hubs) {
-            assertThat(hub.records()).as(hub.name()).isEqualTo(expected);
-        }
-        forEachPhone((phone, hub) -> {
-            assertThat(phone.device().records()).as(phone.name()).isEqualTo(expected);
-            assertThat(phone.device().pendingChanges()).as(phone.name()).isZero();
-        });
+        checker.converged();
     }
 
     long now() {
