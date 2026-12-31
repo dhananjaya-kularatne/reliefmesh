@@ -25,6 +25,8 @@ public final class Checker {
     // What each hub held at the last check, and how many of its acknowledged changes were checked.
     private final Map<String, Map<RecordId, ReliefRecord>> seen = new HashMap<>();
     private final Map<String, Integer> checkedAcknowledged = new HashMap<>();
+    // Positions already found held everywhere stay so, because no hub may lose anything.
+    private final Map<String, Long> heldChecked = new HashMap<>();
     private int checks;
 
     public Checker(List<HubNode> hubs, List<PhoneNode> phones, PhysicalClock time) {
@@ -38,7 +40,7 @@ public final class Checker {
     public void afterStep() {
         Map<String, Map<RecordId, ReliefRecord>> now = new HashMap<>();
         for (HubNode hub : hubs) {
-            now.put(hub.name(), byId(hub.records()));
+            now.put(hub.name(), byId(hub.stored()));
         }
         for (HubNode hub : hubs) {
             nothingLost(hub, now.get(hub.name()));
@@ -80,7 +82,7 @@ public final class Checker {
             ReliefRecord current = now.get(id);
             if (current == null) {
                 fail(hub.name() + " lost record " + id);
-            } else if (!current.merge(before).equals(current)) {
+            } else if (current != before && !current.merge(before).equals(current)) {
                 fail(hub.name() + " lost part of record " + id + ": it had " + before + ", now " + current);
             }
         });
@@ -102,9 +104,13 @@ public final class Checker {
     // Each record up to the position the hub thinks all hold must be at every hub, as is or newer.
     private void nothingHeldEverywhereTooSoon(HubNode hub, Map<String, Map<RecordId, ReliefRecord>> now) {
         long held = hub.sync().heldEverywhere(region);
-        for (StoredRecord stored : hub.stored()) {
+        long checked = heldChecked.getOrDefault(hub.name(), 0L);
+        if (held <= checked) {
+            return;
+        }
+        for (StoredRecord stored : hub.storedAfter(checked)) {
             if (stored.position() > held) {
-                continue;
+                break;
             }
             for (HubNode other : hubs) {
                 ReliefRecord there = now.get(other.name()).get(stored.record().id());
@@ -114,15 +120,16 @@ public final class Checker {
                 }
             }
         }
+        heldChecked.put(hub.name(), held);
     }
 
     private void fail(String message) {
         throw new InvariantViolation("at " + time.currentTimeMillis() + ": " + message);
     }
 
-    private static Map<RecordId, ReliefRecord> byId(List<ReliefRecord> records) {
+    private static Map<RecordId, ReliefRecord> byId(List<StoredRecord> records) {
         Map<RecordId, ReliefRecord> byId = new HashMap<>();
-        records.forEach(record -> byId.put(record.id(), record));
+        records.forEach(stored -> byId.put(stored.record().id(), stored.record()));
         return byId;
     }
 }

@@ -70,14 +70,12 @@ class CheckerTest {
     }
 
     @Test
-    void aHubThatCountsOnARecordOthersNoLongerHoldIsCaught() {
+    void aHubThatCountsOnARecordAnotherDoesNotHoldIsCaught() {
         kamal.device().create(RecordKind.RESCUE_REQUEST, Map.of("people", "4"));
         kamal.sync(colombo);
         gampaha.catchUp(colombo);
-        colombo.catchUp(gampaha);
-        checker.afterStep();
-
         gampahaDisk.forgetting = true;
+        colombo.catchUp(gampaha);
 
         assertThatThrownBy(checker::afterStep).isInstanceOf(InvariantViolation.class)
                 .hasMessageContaining("hub-colombo thinks every hub holds")
