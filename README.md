@@ -48,6 +48,15 @@ On Windows Command Prompt or PowerShell, use `mvnw.cmd verify`.
 
 Randomized tests use a new seed on every run. A failing case reports its seed, and running the build with `-Dreliefmesh.seed=<seed>` replays exactly that case.
 
+The harness's disaster stories run 10 seeds each in a normal build. To run more, for example 100:
+
+```sh
+./mvnw -pl harness -am install -DskipTests
+./mvnw -pl harness test -Dtest=DisasterScenariosTest -Dreliefmesh.scenario.cases=100
+```
+
+CI runs them with 100 seeds on every change and 1000 every night.
+
 ## Running the simulator
 
 `./mvnw package` also builds the simulator as a runnable jar. Without `--hub` it runs against the hub logic in memory:
@@ -127,6 +136,7 @@ Early development. Working so far:
 - **Sync on poor connections.** Rescue requests and missing persons travel before other records in both directions, so a short signal is spent on them first. Messages are compressed with gzip, about five times smaller for typical records. On a weak link the device retries with smaller batches instead of failing, and an interrupted sync resumes where it stopped.
 - **Hub-to-hub sync.** Hubs pull from their neighbours over gRPC, each keeping its place per neighbour, so changes travel from district to district as links come back. Records that change nothing get no new position, so they never bounce between hubs. Each hub also learns how far every other hub holds its records.
 - **Tombstone cleanup.** Hubs remove tombstones once every hub holds them and the record has been quiet for 60 days, and phones that were away too long download everything again. A randomized test with four hubs and late phones checks that no cleared value ever comes back and that the hubs always agree.
+- **Fault-injection harness.** Real hubs and phones on one simulated clock and network, where requests and answers get lost, copies arrive late, nodes crash and restart, districts are cut off and clocks jump. A seed always gives the same run. After every simulated minute it checks that no hub lost a record, every change a hub acknowledged is still there, and no hub believes a record is held everywhere before it is. Six disaster stories, such as a flood cutting a district off for 12 hours or a hub going down during the rush, must end with every hub and phone agreeing.
 - **Simulator.** Districts of phones that lose and regain signal, create and edit records, and sync at the same time with their hub, on a simulated clock. Hubs in a line catch up with each other while their links come and go. Each run checks that every phone ends with exactly the hub's records, and measures how long the hub takes to answer.
 
-An end-to-end test runs two phones, each with its own SQLite file, syncing through the hub service and PostgreSQL, and another runs a district of 200 phones against it. Next is a deterministic test harness that injects faults, such as dropped messages, crashes and network splits, and checks that every replica still converges.
+An end-to-end test runs two phones, each with its own SQLite file, syncing through the hub service and PostgreSQL, and another runs a district of 200 phones against it. Next is Raft consensus, the base for allocating boats and supplies that must never be handed out twice.
