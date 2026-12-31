@@ -105,7 +105,12 @@ public final class HubNode {
 
     /** Returns every record with its position, lowest first. */
     List<StoredRecord> stored() {
-        return storage.changedAfter(0, Integer.MAX_VALUE);
+        return storedAfter(0);
+    }
+
+    /** Returns every record stored after {@code position}, lowest position first. */
+    List<StoredRecord> storedAfter(long position) {
+        return storage.changedAfter(position, Integer.MAX_VALUE);
     }
 
     PeerSync sync() {

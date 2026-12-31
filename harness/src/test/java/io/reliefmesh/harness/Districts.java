@@ -12,6 +12,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Hubs in a line, each with its own phones, all reaching each other only through one network.
@@ -42,14 +45,31 @@ final class Districts {
             }
             phones.add(here);
         }
-        checker = new Checker(hubs, phones.stream().flatMap(List::stream).toList(), scheduler.clock());
+        checker = new Checker(hubs, allPhones(), scheduler.clock());
     }
 
     /** Adds faults to every step from now on: crashes, network splits and clock jumps. */
     Faults withFaults(Faults.Chances chances) {
-        faults = new Faults(network, new Random(random.nextLong()), hubs,
-                phones.stream().flatMap(List::stream).toList(), chances);
+        faults = new Faults(network, new Random(random.nextLong()), hubs, allPhones(), chances);
         return faults;
+    }
+
+    /** Runs one step for every minute of {@code time}. */
+    void run(Duration time) {
+        for (long minute = 0; minute < time.toMinutes(); minute++) {
+            step();
+        }
+    }
+
+    /** Returns the names of district {@code d}'s hub and phones. */
+    Set<String> district(int d) {
+        return Stream.concat(Stream.of(hubs.get(d).name()), phones.get(d).stream().map(PhoneNode::name))
+                .collect(Collectors.toSet());
+    }
+
+    /** Returns every phone, district by district. */
+    List<PhoneNode> allPhones() {
+        return phones.stream().flatMap(List::stream).toList();
     }
 
     /** Returns conditions with each fault up to {@code worst} likely. */
@@ -88,6 +108,9 @@ final class Districts {
         if (faults != null) {
             faults.repairAll();
         }
+        hubs.stream().filter(hub -> !hub.isUp()).forEach(HubNode::restart);
+        allPhones().stream().filter(phone -> !phone.isUp()).forEach(PhoneNode::restart);
+        network.heal();
         network.resetLinks();
         network.conditions(Conditions.PERFECT);
         scheduler.runUntil(now() + Duration.ofHours(1).toMillis());
@@ -155,12 +178,12 @@ final class Districts {
         }
     }
 
-    private String randomField(RecordKind kind) {
+    String randomField(RecordKind kind) {
         List<String> fields = kind.fields().keySet().stream().sorted().toList();
         return fields.get(random.nextInt(fields.size()));
     }
 
-    private String randomValue(RecordKind kind, String field) {
+    String randomValue(RecordKind kind, String field) {
         return kind.typeOf(field) == FieldType.COUNT
                 ? Integer.toString(random.nextInt(50))
                 : "text-" + random.nextInt(50);
