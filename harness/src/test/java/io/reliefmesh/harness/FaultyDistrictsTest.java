@@ -34,6 +34,7 @@ class FaultyDistrictsTest {
             districts.settle();
 
             districts.assertConverged();
+            assertThat(districts.checker.checks()).as("steps checked").isEqualTo(minutes + 1);
             List<String> trace = districts.network.trace();
             crashes.addAndGet((int) trace.stream().filter(line -> line.endsWith(" down")).count());
             splits.addAndGet((int) trace.stream().filter(line -> line.contains("split off")).count());
