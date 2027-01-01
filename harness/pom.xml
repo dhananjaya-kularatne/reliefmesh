@@ -25,6 +25,10 @@
     </dependency>
     <dependency>
       <groupId>io.reliefmesh</groupId>
+      <artifactId>raft</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.reliefmesh</groupId>
       <artifactId>crdt</artifactId>
       <type>test-jar</type>
     </dependency>
