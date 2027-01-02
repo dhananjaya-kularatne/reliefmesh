@@ -4,6 +4,9 @@ import io.reliefmesh.raft.InMemoryRaftStore;
 import io.reliefmesh.raft.RaftConfig;
 import io.reliefmesh.raft.RaftNode;
 import io.reliefmesh.raft.RaftStore;
+import io.reliefmesh.raft.Entry;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
@@ -17,6 +20,7 @@ public final class RaftMember {
     private final Network network;
     private final Random random;
     private final RaftStore store = new InMemoryRaftStore();
+    private final List<String> applied = new ArrayList<>();
     private RaftNode node;
 
     RaftMember(String id, Set<String> members, RaftConfig config, Network network, Random random) {
@@ -29,6 +33,7 @@ public final class RaftMember {
     }
 
     private void start() {
+        applied.clear();
         node = new RaftNode(id, members, config, store, new Random(random.nextLong()));
     }
 
@@ -55,6 +60,25 @@ public final class RaftMember {
     /** Returns the latest term saved, which a crash does not lose. */
     public long savedTerm() {
         return store.term();
+    }
+
+    /** Applies the commands committed since the last call, as a state machine would. */
+    void apply() {
+        node().takeCommitted().stream().map(Entry::command).forEach(applied::add);
+    }
+
+    /** Returns the commands applied since this member last started, in order. */
+    public List<String> applied() {
+        return List.copyOf(applied);
+    }
+
+    /** Returns the log on disk, which a crash does not lose. */
+    public List<Entry> log() {
+        return store.entries(1, Integer.MAX_VALUE);
+    }
+
+    RaftStore store() {
+        return store;
     }
 
     /** Returns the running node. */

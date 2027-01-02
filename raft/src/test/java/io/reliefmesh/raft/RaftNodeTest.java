@@ -1,34 +1,21 @@
 package io.reliefmesh.raft;
 
+import static io.reliefmesh.raft.ManualCluster.CONFIG;
+import static io.reliefmesh.raft.ManualCluster.heartbeat;
+import static io.reliefmesh.raft.ManualCluster.tickUntil;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Random;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
 
 /** How one node votes, campaigns and leads, with messages passed by hand. */
 class RaftNodeTest {
 
-    private static final RaftConfig CONFIG = new RaftConfig(10, 3);
-    private static final Set<String> MEMBERS = Set.of("a", "b", "c");
-
-    private final Map<String, RaftStore> stores = new LinkedHashMap<>();
-    private final Map<String, RaftNode> nodes = new LinkedHashMap<>();
-
-    RaftNodeTest() {
-        for (String id : List.of("a", "b", "c")) {
-            stores.put(id, new InMemoryRaftStore());
-            nodes.put(id, node(id));
-        }
-    }
+    private final ManualCluster cluster = new ManualCluster("a", "b", "c");
 
     @Test
     void aLoneNodeElectsItself() {
@@ -42,18 +29,18 @@ class RaftNodeTest {
 
     @Test
     void aFollowerAsksEveryoneForAVoteOnceItsTimeoutPasses() {
-        RaftNode a = nodes.get("a");
+        RaftNode a = cluster.node("a");
         int ticks = tickUntil(a, () -> a.role() == Role.CANDIDATE);
 
         assertThat(ticks).isBetween(CONFIG.electionTicks(), 2 * CONFIG.electionTicks() - 1);
         assertThat(a.term()).isEqualTo(1);
-        assertThat(a.takeOutgoing()).containsExactly(
-                new Outgoing("b", new VoteRequest(1, "a")), new Outgoing("c", new VoteRequest(1, "a")));
+        assertThat(a.takeOutgoing()).containsExactly(new Outgoing("b", new VoteRequest(1, "a", 0, 0)),
+                new Outgoing("c", new VoteRequest(1, "a", 0, 0)));
     }
 
     @Test
     void eachWaitIsDrawnAgainSoThatTiedCandidatesDrawApart() {
-        RaftNode a = nodes.get("a");
+        RaftNode a = cluster.node("a");
         Set<Integer> waits = new HashSet<>();
         for (long term = 1; term <= 20; term++) {
             long next = term;
@@ -67,86 +54,81 @@ class RaftNodeTest {
 
     @Test
     void aCandidateWithAMajorityLeadsAndEveryoneLearnsIt() {
-        RaftNode a = nodes.get("a");
-        tickUntil(a, () -> a.role() == Role.CANDIDATE);
-        deliver();
+        RaftNode a = cluster.elect("a");
 
         assertThat(a.role()).isEqualTo(Role.LEADER);
-        assertThat(nodes.get("b").leader()).contains("a");
-        assertThat(nodes.get("c").leader()).contains("a");
-        assertThat(nodes.get("b").term()).isEqualTo(1);
+        assertThat(cluster.node("b").leader()).contains("a");
+        assertThat(cluster.node("c").leader()).contains("a");
+        assertThat(cluster.node("b").term()).isEqualTo(1);
     }
 
     @Test
     void heartbeatsKeepFollowersFromStartingElections() {
-        RaftNode a = nodes.get("a");
-        tickUntil(a, () -> a.role() == Role.CANDIDATE);
-        deliver();
+        RaftNode a = cluster.elect("a");
 
-        for (int tick = 0; tick < 20 * CONFIG.electionTicks(); tick++) {
-            nodes.values().forEach(RaftNode::tick);
-            deliver();
-        }
+        cluster.run(20 * CONFIG.electionTicks());
 
         assertThat(a.role()).isEqualTo(Role.LEADER);
-        assertThat(nodes.values()).allSatisfy(node -> assertThat(node.term()).isEqualTo(1));
+        for (String id : List.of("a", "b", "c")) {
+            assertThat(cluster.node(id).term()).isEqualTo(1);
+        }
     }
 
     @Test
     void aNodeVotesOnlyOncePerTerm() {
-        RaftNode c = nodes.get("c");
+        RaftNode c = cluster.node("c");
 
-        assertThat(c.handle(new VoteRequest(1, "a"))).isEqualTo(new VoteResponse(1, "c", true));
-        assertThat(c.handle(new VoteRequest(1, "b"))).isEqualTo(new VoteResponse(1, "c", false));
-        assertThat(c.handle(new VoteRequest(1, "a"))).as("asked again").isEqualTo(new VoteResponse(1, "c", true));
-        assertThat(c.handle(new VoteRequest(2, "b"))).as("a new term").isEqualTo(new VoteResponse(2, "c", true));
+        assertThat(c.handle(new VoteRequest(1, "a", 0, 0))).isEqualTo(new VoteResponse(1, "c", true));
+        assertThat(c.handle(new VoteRequest(1, "b", 0, 0))).isEqualTo(new VoteResponse(1, "c", false));
+        assertThat(c.handle(new VoteRequest(1, "a", 0, 0))).as("asked again")
+                .isEqualTo(new VoteResponse(1, "c", true));
+        assertThat(c.handle(new VoteRequest(2, "b", 0, 0))).as("a new term")
+                .isEqualTo(new VoteResponse(2, "c", true));
     }
 
     @Test
     void aRestartedNodeRemembersItsVote() {
-        nodes.get("c").handle(new VoteRequest(1, "a"));
+        cluster.node("c").handle(new VoteRequest(1, "a", 0, 0));
 
-        RaftNode restarted = node("c");
+        RaftNode restarted = cluster.restart("c");
 
-        assertThat(restarted.handle(new VoteRequest(1, "b"))).isEqualTo(new VoteResponse(1, "c", false));
+        assertThat(restarted.handle(new VoteRequest(1, "b", 0, 0))).isEqualTo(new VoteResponse(1, "c", false));
     }
 
     @Test
     void oldTermsAreTurnedDown() {
-        RaftNode c = nodes.get("c");
-        c.handle(new VoteRequest(5, "a"));
+        RaftNode c = cluster.node("c");
+        c.handle(new VoteRequest(5, "a", 0, 0));
 
-        assertThat(c.handle(new VoteRequest(4, "b"))).isEqualTo(new VoteResponse(5, "c", false));
-        assertThat(c.handle(new AppendRequest(4, "b"))).isEqualTo(new AppendResponse(5, "c", false));
+        assertThat(c.handle(new VoteRequest(4, "b", 0, 0))).isEqualTo(new VoteResponse(5, "c", false));
+        assertThat(c.handle(heartbeat(4, "b"))).isEqualTo(new AppendResponse(5, "c", false, 0));
         assertThat(c.leader()).isEmpty();
     }
 
     @Test
     void aLeaderThatSeesANewerTermStepsDown() {
-        RaftNode a = nodes.get("a");
-        tickUntil(a, () -> a.role() == Role.CANDIDATE);
-        deliver();
+        RaftNode a = cluster.elect("a");
 
-        a.receive(new AppendResponse(7, "b", false));
+        a.receive(new AppendResponse(7, "b", false, 0));
 
         assertThat(a.role()).isEqualTo(Role.FOLLOWER);
         assertThat(a.term()).isEqualTo(7);
-        assertThat(stores.get("a").votedFor()).isEmpty();
+        assertThat(cluster.store("a").votedFor()).isEmpty();
     }
 
     @Test
     void aCandidateHearingFromTheLeaderOfItsTermFollowsIt() {
-        RaftNode b = nodes.get("b");
+        RaftNode b = cluster.node("b");
         tickUntil(b, () -> b.role() == Role.CANDIDATE);
 
-        assertThat(b.handle(new AppendRequest(1, "a"))).isEqualTo(new AppendResponse(1, "b", true));
+        assertThat(b.handle(heartbeat(1, "a"))).isEqualTo(new AppendResponse(1, "b", true, 0));
         assertThat(b.role()).isEqualTo(Role.FOLLOWER);
         assertThat(b.leader()).contains("a");
     }
 
     @Test
     void votesFromAnOldTermDoNotCount() {
-        RaftNode a = nodes.get("a");
+        RaftNode a = cluster.node("a");
         tickUntil(a, () -> a.role() == Role.CANDIDATE);
         a.takeOutgoing();
         tickUntil(a, () -> a.term() == 2);
@@ -159,34 +141,8 @@ class RaftNodeTest {
 
     @Test
     void membersMustIncludeTheNode() {
-        assertThatIllegalArgumentException()
-                .isThrownBy(() -> new RaftNode("d", MEMBERS, CONFIG, new InMemoryRaftStore(), new Random(1)));
+        assertThatIllegalArgumentException().isThrownBy(
+                () -> new RaftNode("d", Set.of("a", "b", "c"), CONFIG, new InMemoryRaftStore(), new Random(1)));
         assertThatIllegalArgumentException().isThrownBy(() -> new RaftConfig(3, 3));
-    }
-
-    private RaftNode node(String id) {
-        return new RaftNode(id, MEMBERS, CONFIG, stores.get(id), new Random(id.hashCode()));
-    }
-
-    private static int tickUntil(RaftNode node, BooleanSupplier done) {
-        for (int tick = 1; tick <= 1_000; tick++) {
-            node.tick();
-            if (done.getAsBoolean()) {
-                return tick;
-            }
-        }
-        throw new AssertionError("never happened");
-    }
-
-    // Passes every request and answer until none are left, in the order they were sent.
-    private void deliver() {
-        Deque<Map.Entry<String, Outgoing>> queue = new ArrayDeque<>();
-        nodes.forEach((id, node) -> node.takeOutgoing().forEach(out -> queue.add(Map.entry(id, out))));
-        while (!queue.isEmpty()) {
-            Map.Entry<String, Outgoing> next = queue.poll();
-            RaftNode from = nodes.get(next.getKey());
-            from.receive(nodes.get(next.getValue().to()).handle(next.getValue().request()));
-            from.takeOutgoing().forEach(out -> queue.add(Map.entry(from.id(), out)));
-        }
     }
 }
