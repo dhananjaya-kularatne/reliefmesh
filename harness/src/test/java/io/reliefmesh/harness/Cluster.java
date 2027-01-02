@@ -4,6 +4,7 @@ import io.reliefmesh.harness.Network.Conditions;
 import io.reliefmesh.raft.RaftConfig;
 import io.reliefmesh.raft.Role;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -25,6 +26,8 @@ final class Cluster {
     private double restartChance;
     private double splitChance;
     private double healChance;
+    private double proposeChance;
+    private final List<String> proposed = new ArrayList<>();
 
     Cluster(Random random, int size) {
         this.random = random;
@@ -42,8 +45,39 @@ final class Cluster {
         healChance = heal;
     }
 
+    /** From now on, each tick may propose a new command at a random running member. */
+    void proposals(double chance) {
+        proposeChance = chance;
+    }
+
+    /** Returns every command proposed, whether a leader took it or not. */
+    List<String> proposed() {
+        return List.copyOf(proposed);
+    }
+
+    /** Proposes {@code command} at the agreed leader, which must take it. */
+    void propose(String leader, String command) {
+        proposed.add(command);
+        if (raft.propose(leader, command).isEmpty()) {
+            throw new AssertionError(leader + " did not take " + command);
+        }
+    }
+
+    /** Ticks until every running member has applied {@code command}. */
+    void awaitApplied(String command, int maxTicks) {
+        for (int tick = 0; tick < maxTicks; tick++) {
+            if (raft.members().stream().filter(RaftMember::isUp)
+                    .allMatch(member -> member.applied().contains(command))) {
+                return;
+            }
+            tick();
+        }
+        throw new AssertionError(command + " was not applied everywhere within " + maxTicks + " ticks");
+    }
+
     void tick() {
         injectFaults();
+        proposeAtRandom();
         raft.tick();
         checker.afterTick();
     }
@@ -57,6 +91,7 @@ final class Cluster {
     /** Restarts every member, heals the network, makes it perfect and lets late copies arrive. */
     void repair() {
         faults(0, 0, 0, 0);
+        proposals(0);
         raft.members().stream().filter(member -> !member.isUp()).forEach(RaftMember::restart);
         network.heal();
         network.resetLinks();
@@ -88,6 +123,17 @@ final class Cluster {
                 && member.node().term() == term);
         return agreed && raft.member(leader.get()).isUp()
                 && raft.member(leader.get()).node().role() == Role.LEADER ? leader : Optional.empty();
+    }
+
+    private void proposeAtRandom() {
+        if (proposeChance > 0 && random.nextDouble() < proposeChance) {
+            List<RaftMember> up = raft.members().stream().filter(RaftMember::isUp).toList();
+            if (!up.isEmpty()) {
+                String command = "command-" + proposed.size();
+                proposed.add(command);
+                raft.propose(up.get(random.nextInt(up.size())).id(), command);
+            }
+        }
     }
 
     private void injectFaults() {

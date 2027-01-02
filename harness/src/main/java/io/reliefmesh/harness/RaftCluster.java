@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.OptionalLong;
 import java.util.Random;
 import java.util.Set;
 
@@ -43,6 +44,15 @@ public final class RaftCluster {
                 send(member);
             }
         }
+        members.values().stream().filter(RaftMember::isUp).forEach(RaftMember::apply);
+    }
+
+    /** Proposes {@code command} at member {@code id}, and sends what that starts. */
+    public OptionalLong propose(String id, String command) {
+        RaftMember member = members.get(id);
+        OptionalLong index = member.node().propose(command);
+        send(member);
+        return index;
     }
 
     public Collection<RaftMember> members() {
@@ -60,7 +70,7 @@ public final class RaftCluster {
             Outgoing next = queue.poll();
             String what = switch (next.request()) {
                 case VoteRequest vote -> "vote in term " + vote.term();
-                case AppendRequest append -> "append in term " + append.term();
+                case AppendRequest append -> "append " + append.entries().size() + " in term " + append.term();
             };
             try {
                 Response answer = network.call(from.id(), next.to(), what,
